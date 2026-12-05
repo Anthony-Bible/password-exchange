@@ -74,18 +74,29 @@ func (a *S3Adapter) AbortMultipartUpload(ctx context.Context, fileID, uploadID s
 	return a.core.AbortMultipartUpload(ctx, a.bucket, fileID, uploadID)
 }
 
-// GetObject retrieves the stored object and returns its size.
-func (a *S3Adapter) GetObject(ctx context.Context, fileID string) (io.ReadCloser, int64, error) {
-	obj, err := a.s3Client.GetObject(ctx, a.bucket, fileID, minio.GetObjectOptions{})
-	if err != nil {
-		return nil, 0, err
+// GetObject retrieves the stored object and returns its size and ETag. A
+// non-empty opts.MatchETag is sent as an If-Match precondition, so the read
+// fails if the object has been replaced since that ETag was observed.
+func (a *S3Adapter) GetObject(ctx context.Context, fileID string, opts contracts.GetObjectOptions) (io.ReadCloser, contracts.StoredObjectInfo, error) {
+	getOpts := minio.GetObjectOptions{}
+	if opts.MatchETag != "" {
+		if err := getOpts.SetMatchETag(opts.MatchETag); err != nil {
+			return nil, contracts.StoredObjectInfo{}, err
+		}
 	}
 
+	obj, err := a.s3Client.GetObject(ctx, a.bucket, fileID, getOpts)
+	if err != nil {
+		return nil, contracts.StoredObjectInfo{}, err
+	}
+
+	// minio-go issues the request lazily; Stat forces it, so a failed If-Match
+	// precondition surfaces here rather than on the first Read.
 	info, err := obj.Stat()
 	if err != nil {
 		_ = obj.Close()
-		return nil, 0, err
+		return nil, contracts.StoredObjectInfo{}, err
 	}
 
-	return obj, info.Size, nil
+	return obj, contracts.StoredObjectInfo{Size: info.Size, ETag: info.ETag}, nil
 }

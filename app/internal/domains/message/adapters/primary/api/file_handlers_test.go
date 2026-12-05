@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -474,4 +475,54 @@ func TestDownloadFileHandler_StreamReadErrorAbortsConnection(t *testing.T) {
 		router.ServeHTTP(w, req)
 	})
 	service.AssertExpectations(t)
+}
+
+// A stored file that fails verification is reported before any header is sent:
+// the client gets a JSON error status, never a 200 with a partial body.
+func TestDownloadFileHandler_TamperedFileReturnsJSONErrorBeforeBody(t *testing.T) {
+	service := new(MockFileService)
+	router := setupFileTestRouter(service)
+
+	encodedKey := base64.URLEncoding.EncodeToString([]byte("download-key"))
+	service.On("DownloadFile", mock.Anything, mock.Anything).
+		Return((*domain.DownloadFileResponse)(nil), fmt.Errorf("%w: authenticating chunk 3", domain.ErrFileDecryptionFailed)).Once()
+
+	req, err := http.NewRequest(http.MethodGet, "/api/v1/files/file-123", nil)
+	require.NoError(t, err)
+	req.Header.Set("X-File-Key", encodedKey)
+
+	w := httptest.NewRecorder()
+	require.NotPanics(t, func() { router.ServeHTTP(w, req) })
+
+	// A wrong key and a tampered file are indistinguishable under AES-GCM; both
+	// are reported as a client-facing 400, not an internal server error.
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Empty(t, w.Header().Get("Content-Disposition"))
+	assert.Contains(t, w.Header().Get("Content-Type"), "application/json")
+	var response models.StandardErrorResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.NotEmpty(t, response.Error)
+	assert.NotContains(t, response.Message, "chunk 3", "internal decryption details must not leak")
+	service.AssertExpectations(t)
+}
+
+// A download that runs out of time is reported as a timeout, not a 500.
+func TestDownloadFileHandler_DeadlineExceededReturnsTimeout(t *testing.T) {
+	service := new(MockFileService)
+	router := setupFileTestRouter(service)
+
+	service.On("DownloadFile", mock.Anything, mock.Anything).
+		Return((*domain.DownloadFileResponse)(nil), fmt.Errorf("verifying: %w", context.DeadlineExceeded)).Once()
+
+	req, err := http.NewRequest(http.MethodGet, "/api/v1/files/file-123", nil)
+	require.NoError(t, err)
+	req.Header.Set("X-File-Key", base64.URLEncoding.EncodeToString([]byte("download-key")))
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusRequestTimeout, w.Code)
+	var response models.StandardErrorResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.Equal(t, models.ErrorCodeTimeout, response.Error)
 }

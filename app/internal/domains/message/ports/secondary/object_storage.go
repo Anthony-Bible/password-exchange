@@ -22,6 +22,9 @@ type ObjectStoragePort interface {
 	// AbortMultipartUpload cancels an in-progress multipart upload and discards any staged parts.
 	AbortMultipartUpload(ctx context.Context, fileID, uploadID string) error
 
-	// GetObject retrieves the completed encrypted file and its size.
-	GetObject(ctx context.Context, fileID string) (io.ReadCloser, int64, error)
+	// GetObject retrieves the completed encrypted file together with its size
+	// and ETag. When opts.MatchETag is set, the read must fail unless the stored
+	// object still has that ETag, so a caller can re-read the exact version it
+	// read before.
+	GetObject(ctx context.Context, fileID string, opts contracts.GetObjectOptions) (io.ReadCloser, contracts.StoredObjectInfo, error)
 }

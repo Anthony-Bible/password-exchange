@@ -218,6 +218,9 @@ func (h *FileAPIHandler) DownloadFile(c *gin.Context) {
 	c.Header("Content-Type", response.ContentType)
 	c.Header("Content-Disposition", `attachment; filename=`+strconv.Quote(filename))
 	c.Status(http.StatusOK)
+	// DownloadFile has already authenticated the whole stored file, so a
+	// tampered or truncated file is reported above as a JSON error. A failure
+	// here is a storage read error or client disconnect mid-transfer.
 	if _, err := io.Copy(c.Writer, response.Data); err != nil {
 		logging.Error().Err(err).Str("file_id", c.Param("fileID")).Msg("failed to stream decrypted file to client")
 		panic(http.ErrAbortHandler)
@@ -254,6 +257,16 @@ func writeFileServiceError(c *gin.Context, err error, fallbackMessage string) {
 		status = http.StatusBadRequest
 		code = models.ErrorCodeValidationFailed
 		message = err.Error()
+	case errors.Is(err, domain.ErrFileDecryptionFailed):
+		// AES-GCM cannot tell a wrong key from a tampered file, so both are a
+		// client-facing failure. Keep the crypto detail out of the response.
+		status = http.StatusBadRequest
+		code = models.ErrorCodeValidationFailed
+		message = "Decryption failed: the key is invalid or the file is corrupted"
+	case errors.Is(err, context.DeadlineExceeded):
+		status = http.StatusRequestTimeout
+		code = models.ErrorCodeTimeout
+		message = "Request timeout exceeded"
 	case errors.Is(err, domain.ErrUploadSessionNotFound):
 		status = http.StatusNotFound
 		code = models.ErrorCodeUploadSessionNotFound
