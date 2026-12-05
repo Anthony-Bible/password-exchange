@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -169,21 +170,33 @@ func isValidClientCiphertext(content string) bool {
 	return true
 }
 
-// RequestTimeoutMiddleware adds request timeout handling
+// RequestTimeoutMiddleware bounds every request's context by timeout and
+// answers 408 if the deadline passes before the handler has written anything.
 func RequestTimeoutMiddleware(timeout time.Duration) gin.HandlerFunc {
+	return RequestTimeoutMiddlewareSkipping(timeout, nil)
+}
+
+// RequestTimeoutMiddlewareSkipping is RequestTimeoutMiddleware with an
+// exemption: requests for which skip returns true keep their context
+// unchanged, so a route can apply its own (longer) deadline. A context
+// deadline can only be shortened, never extended, so a route-level timeout
+// cannot override a global one; it has to be skipped here instead.
+func RequestTimeoutMiddlewareSkipping(timeout time.Duration, skip func(*gin.Context) bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Set a timeout on the request context
+		if skip != nil && skip(c) {
+			c.Next()
+			return
+		}
+
 		ctx, cancel := context.WithTimeout(c.Request.Context(), timeout)
 		defer cancel()
-
-		// Replace the request context with our timeout context
 		c.Request = c.Request.WithContext(ctx)
 
-		// Process the request
 		c.Next()
 
-		// Check if the context was cancelled due to timeout
-		if ctx.Err() == context.DeadlineExceeded {
+		// Only answer if the handler has not already responded; otherwise a
+		// second JSON body would be appended to the first.
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) && !c.Writer.Written() {
 			JSONErrorResponse(c, http.StatusRequestTimeout,
 				models.ErrorCodeTimeout,
 				"Request timeout exceeded", nil)

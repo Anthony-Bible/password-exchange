@@ -505,3 +505,24 @@ func TestDownloadFileHandler_TamperedFileReturnsJSONErrorBeforeBody(t *testing.T
 	assert.NotContains(t, response.Message, "chunk 3", "internal decryption details must not leak")
 	service.AssertExpectations(t)
 }
+
+// A download that runs out of time is reported as a timeout, not a 500.
+func TestDownloadFileHandler_DeadlineExceededReturnsTimeout(t *testing.T) {
+	service := new(MockFileService)
+	router := setupFileTestRouter(service)
+
+	service.On("DownloadFile", mock.Anything, mock.Anything).
+		Return((*domain.DownloadFileResponse)(nil), fmt.Errorf("verifying: %w", context.DeadlineExceeded)).Once()
+
+	req, err := http.NewRequest(http.MethodGet, "/api/v1/files/file-123", nil)
+	require.NoError(t, err)
+	req.Header.Set("X-File-Key", base64.URLEncoding.EncodeToString([]byte("download-key")))
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusRequestTimeout, w.Code)
+	var response models.StandardErrorResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.Equal(t, models.ErrorCodeTimeout, response.Error)
+}

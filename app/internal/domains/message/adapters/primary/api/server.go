@@ -74,6 +74,23 @@ func (s *Server) GetRouter() *gin.Engine {
 	return s.router
 }
 
+const (
+	// requestTimeout bounds every API request except file downloads.
+	requestTimeout = 30 * time.Second
+	// fileDownloadTimeout bounds GET /api/v1/files/:fileID. A download reads and
+	// decrypts the whole stored object once to verify it, then reads it again to
+	// stream it, so a large file cannot finish inside requestTimeout.
+	fileDownloadTimeout = 10 * time.Minute
+	// fileDownloadRoute is the gin route pattern for file downloads.
+	fileDownloadRoute = "/api/v1/files/:fileID"
+)
+
+// isFileDownload reports whether c is a file download, which runs under
+// fileDownloadTimeout instead of the global requestTimeout.
+func isFileDownload(c *gin.Context) bool {
+	return c.Request.Method == http.MethodGet && c.FullPath() == fileDownloadRoute
+}
+
 // setupRouter configures the API routes and middleware.
 func setupRouter(
 	handler *MessageAPIHandler,
@@ -102,7 +119,7 @@ func setupRouter(
 	router.Use(middleware.PrometheusMiddleware(prometheusMetrics)) // Add Prometheus metrics collection
 	router.Use(middleware.CustomRateLimitErrorHandler())
 	router.Use(middleware.ValidationMiddleware())
-	router.Use(middleware.RequestTimeoutMiddleware(30 * time.Second))
+	router.Use(middleware.RequestTimeoutMiddlewareSkipping(requestTimeout, isFileDownload))
 
 	// CORS middleware - allow all origins for now
 	router.Use(func(c *gin.Context) {
@@ -146,7 +163,7 @@ func setupRouter(
 			files := v1.Group("/files")
 			files.POST("/initiate", middleware.FileInitiateRateLimit(), fileHandler.InitiateUpload)
 			files.POST("/:fileID/chunks", middleware.FileUploadRateLimit(), fileHandler.UploadChunk)
-			files.GET("/:fileID", middleware.MessageAccessRateLimit(), fileHandler.DownloadFile)
+			files.GET("/:fileID", middleware.RequestTimeoutMiddleware(fileDownloadTimeout), middleware.MessageAccessRateLimit(), fileHandler.DownloadFile)
 		}
 
 		// Utility endpoints with lenient rate limits

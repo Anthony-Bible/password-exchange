@@ -263,6 +263,10 @@ func writeFileServiceError(c *gin.Context, err error, fallbackMessage string) {
 		status = http.StatusBadRequest
 		code = models.ErrorCodeValidationFailed
 		message = "Decryption failed: the key is invalid or the file is corrupted"
+	case errors.Is(err, context.DeadlineExceeded):
+		status = http.StatusRequestTimeout
+		code = models.ErrorCodeTimeout
+		message = "Request timeout exceeded"
 	case errors.Is(err, domain.ErrUploadSessionNotFound):
 		status = http.StatusNotFound
 		code = models.ErrorCodeUploadSessionNotFound
