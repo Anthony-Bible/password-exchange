@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -473,5 +474,31 @@ func TestDownloadFileHandler_StreamReadErrorAbortsConnection(t *testing.T) {
 	require.PanicsWithValue(t, http.ErrAbortHandler, func() {
 		router.ServeHTTP(w, req)
 	})
+	service.AssertExpectations(t)
+}
+
+// A stored file that fails verification is reported before any header is sent:
+// the client gets a JSON error status, never a 200 with a partial body.
+func TestDownloadFileHandler_TamperedFileReturnsJSONErrorBeforeBody(t *testing.T) {
+	service := new(MockFileService)
+	router := setupFileTestRouter(service)
+
+	encodedKey := base64.URLEncoding.EncodeToString([]byte("download-key"))
+	service.On("DownloadFile", mock.Anything, mock.Anything).
+		Return((*domain.DownloadFileResponse)(nil), fmt.Errorf("%w: authenticating chunk 3", domain.ErrFileDecryptionFailed)).Once()
+
+	req, err := http.NewRequest(http.MethodGet, "/api/v1/files/file-123", nil)
+	require.NoError(t, err)
+	req.Header.Set("X-File-Key", encodedKey)
+
+	w := httptest.NewRecorder()
+	require.NotPanics(t, func() { router.ServeHTTP(w, req) })
+
+	assert.GreaterOrEqual(t, w.Code, http.StatusBadRequest)
+	assert.Empty(t, w.Header().Get("Content-Disposition"))
+	assert.Contains(t, w.Header().Get("Content-Type"), "application/json")
+	var response models.StandardErrorResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.NotEmpty(t, response.Error)
 	service.AssertExpectations(t)
 }

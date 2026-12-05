@@ -218,6 +218,9 @@ func (h *FileAPIHandler) DownloadFile(c *gin.Context) {
 	c.Header("Content-Type", response.ContentType)
 	c.Header("Content-Disposition", `attachment; filename=`+strconv.Quote(filename))
 	c.Status(http.StatusOK)
+	// DownloadFile has already authenticated the whole stored file, so a
+	// tampered or truncated file is reported above as a JSON error. A failure
+	// here is a storage read error or client disconnect mid-transfer.
 	if _, err := io.Copy(c.Writer, response.Data); err != nil {
 		logging.Error().Err(err).Str("file_id", c.Param("fileID")).Msg("failed to stream decrypted file to client")
 		panic(http.ErrAbortHandler)

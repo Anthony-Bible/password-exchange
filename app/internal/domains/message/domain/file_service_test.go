@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"testing"
@@ -78,13 +79,13 @@ func (m *mockObjectStoragePort) AbortMultipartUpload(ctx context.Context, fileID
 	return args.Error(0)
 }
 
-func (m *mockObjectStoragePort) GetObject(ctx context.Context, fileID string) (io.ReadCloser, int64, error) {
-	args := m.Called(ctx, fileID)
+func (m *mockObjectStoragePort) GetObject(ctx context.Context, fileID string, opts contracts.GetObjectOptions) (io.ReadCloser, contracts.StoredObjectInfo, error) {
+	args := m.Called(ctx, fileID, opts)
 	var reader io.ReadCloser
 	if value := args.Get(0); value != nil {
 		reader = value.(io.ReadCloser)
 	}
-	return reader, args.Get(1).(int64), args.Error(2)
+	return reader, args.Get(1).(contracts.StoredObjectInfo), args.Error(2)
 }
 
 type mockUploadStatePort struct{ mock.Mock }
@@ -473,11 +474,14 @@ func TestFileService_DownloadFile_Success(t *testing.T) {
 	}
 
 	state.On("GetSessionByFileID", mock.Anything, "file-123").Return(session, nil).Once()
-	storage.On("GetObject", mock.Anything, "file-123").Return(io.NopCloser(bytes.NewReader([]byte("encrypted-file"))), int64(len("encrypted-file")), nil).Once()
+	info := contracts.StoredObjectInfo{Size: int64(len("encrypted-file")), ETag: "etag-1"}
+	storage.On("GetObject", mock.Anything, "file-123", contracts.GetObjectOptions{}).Return(io.NopCloser(bytes.NewReader([]byte("encrypted-file"))), info, nil).Once()
+	// The second read is pinned to the version the verify pass authenticated.
+	storage.On("GetObject", mock.Anything, "file-123", contracts.GetObjectOptions{MatchETag: "etag-1"}).Return(io.NopCloser(bytes.NewReader([]byte("encrypted-file"))), info, nil).Once()
 	enc.On("DecryptFileStream", mock.Anything, mock.Anything, mock.Anything, []byte("download-key"), secondary.FileMeta{FileID: "file-123", TotalChunks: 3, MaxFrameSize: 4096 + 28}).Run(func(args mock.Arguments) {
 		dst := args.Get(2).(io.Writer)
 		_, _ = dst.Write([]byte("decrypted-content"))
-	}).Return(nil).Once()
+	}).Return(nil).Twice()
 
 	response, err := service.DownloadFile(context.Background(), contracts.DownloadFileRequest{
 		FileID: "file-123",
@@ -561,4 +565,148 @@ func TestAddEncryptedStoredOverhead(t *testing.T) {
 	assert.Equal(t, int64(math.MaxInt64), addEncryptedStoredOverhead(math.MaxInt64, 1))
 	assert.Equal(t, int64(math.MaxInt64), addEncryptedStoredOverhead(math.MaxInt64-secondary.EncryptedFrameStoredOverheadBytes+1, 1))
 	assert.Equal(t, int64(math.MaxInt64), addEncryptedStoredOverhead(0, int(math.MaxInt64/secondary.EncryptedFrameStoredOverheadBytes+1)))
+}
+
+func newDownloadTestService() (*FileService, *mockFileEncryptionService, *mockObjectStoragePort, *mockUploadStatePort) {
+	enc := new(mockFileEncryptionService)
+	storage := new(mockObjectStoragePort)
+	state := new(mockUploadStatePort)
+	service := NewFileService(enc, storage, state, logtest.NewNoop(), 4096)
+	state.On("GetSessionByFileID", mock.Anything, "file-123").Return(&contracts.FileUploadSession{
+		SessionID:   "file-123",
+		FileID:      "file-123",
+		Filename:    "report.pdf",
+		ContentType: "application/pdf",
+		TotalChunks: 3,
+	}, nil).Once()
+	return service, enc, storage, state
+}
+
+// A file whose last frame fails authentication must be rejected before any
+// plaintext is released: DownloadFile itself fails and no stream is returned,
+// even though the decrypter had already produced earlier chunks.
+func TestFileService_DownloadFile_TamperedFileReleasesNoPlaintext(t *testing.T) {
+	service, enc, storage, _ := newDownloadTestService()
+
+	info := contracts.StoredObjectInfo{Size: 14, ETag: "etag-1"}
+	storage.On("GetObject", mock.Anything, "file-123", contracts.GetObjectOptions{}).
+		Return(io.NopCloser(bytes.NewReader([]byte("encrypted-file"))), info, nil).Once()
+	enc.On("DecryptFileStream", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		dst := args.Get(2).(io.Writer)
+		_, _ = dst.Write([]byte("chunk-1"))
+		_, _ = dst.Write([]byte("chunk-2"))
+	}).Return(fmt.Errorf("%w: authenticating chunk 3", secondary.ErrMalformedCiphertext)).Once()
+
+	response, err := service.DownloadFile(context.Background(), contracts.DownloadFileRequest{FileID: "file-123", Key: []byte("k")})
+
+	require.Error(t, err)
+	assert.Nil(t, response)
+	assert.ErrorIs(t, err, ErrFileDecryptionFailed)
+	assert.NotErrorIs(t, err, ErrObjectStorageFailed)
+	// The streaming pass must never start.
+	storage.AssertNumberOfCalls(t, "GetObject", 1)
+	enc.AssertNumberOfCalls(t, "DecryptFileStream", 1)
+}
+
+func TestFileService_DownloadFile_VerifyPassWritesOnlyToDiscard(t *testing.T) {
+	service, enc, storage, _ := newDownloadTestService()
+
+	info := contracts.StoredObjectInfo{Size: 14, ETag: "etag-1"}
+	storage.On("GetObject", mock.Anything, "file-123", mock.Anything).
+		Return(io.NopCloser(bytes.NewReader([]byte("encrypted-file"))), info, nil).Twice()
+	var sinks []io.Writer
+	enc.On("DecryptFileStream", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		sinks = append(sinks, args.Get(2).(io.Writer))
+	}).Return(nil).Twice()
+
+	response, err := service.DownloadFile(context.Background(), contracts.DownloadFileRequest{FileID: "file-123", Key: []byte("k")})
+	require.NoError(t, err)
+	_, err = io.ReadAll(response.Data)
+	require.NoError(t, err)
+	require.NoError(t, response.Data.Close())
+
+	require.Len(t, sinks, 2)
+	assert.Equal(t, io.Discard, sinks[0], "verify pass must not write plaintext anywhere")
+	assert.NotEqual(t, io.Discard, sinks[1])
+}
+
+func TestFileService_DownloadFile_VerifyPassReadErrorIsStorageFailure(t *testing.T) {
+	service, enc, storage, _ := newDownloadTestService()
+
+	readErr := errors.New("connection reset")
+	reader := &trackingReadCloser{Reader: bytes.NewReader([]byte("encrypted-file"))}
+	storage.On("GetObject", mock.Anything, "file-123", contracts.GetObjectOptions{}).
+		Return(reader, contracts.StoredObjectInfo{Size: 14, ETag: "etag-1"}, nil).Once()
+	enc.On("DecryptFileStream", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(fmt.Errorf("%w: reading frame body: %w", secondary.ErrCiphertextReadFailed, readErr)).Once()
+
+	response, err := service.DownloadFile(context.Background(), contracts.DownloadFileRequest{FileID: "file-123", Key: []byte("k")})
+
+	assert.Nil(t, response)
+	assert.ErrorIs(t, err, ErrObjectStorageFailed)
+	assert.NotErrorIs(t, err, ErrFileDecryptionFailed)
+	assert.True(t, reader.closed, "verify-pass reader must be closed")
+	storage.AssertNumberOfCalls(t, "GetObject", 1)
+}
+
+func TestFileService_DownloadFile_SecondReadFailureIsStorageFailure(t *testing.T) {
+	service, enc, storage, _ := newDownloadTestService()
+
+	info := contracts.StoredObjectInfo{Size: 14, ETag: "etag-1"}
+	storage.On("GetObject", mock.Anything, "file-123", contracts.GetObjectOptions{}).
+		Return(io.NopCloser(bytes.NewReader([]byte("encrypted-file"))), info, nil).Once()
+	storage.On("GetObject", mock.Anything, "file-123", contracts.GetObjectOptions{MatchETag: "etag-1"}).
+		Return(nil, contracts.StoredObjectInfo{}, errors.New("412 precondition failed")).Once()
+	enc.On("DecryptFileStream", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+
+	response, err := service.DownloadFile(context.Background(), contracts.DownloadFileRequest{FileID: "file-123", Key: []byte("k")})
+
+	assert.Nil(t, response)
+	assert.ErrorIs(t, err, ErrObjectStorageFailed)
+}
+
+func TestFileService_DownloadFile_ObjectChangedBetweenPassesIsRejected(t *testing.T) {
+	service, enc, storage, _ := newDownloadTestService()
+
+	second := &trackingReadCloser{Reader: bytes.NewReader([]byte("encrypted-file-v2"))}
+	storage.On("GetObject", mock.Anything, "file-123", contracts.GetObjectOptions{}).
+		Return(io.NopCloser(bytes.NewReader([]byte("encrypted-file"))), contracts.StoredObjectInfo{Size: 14, ETag: "etag-1"}, nil).Once()
+	storage.On("GetObject", mock.Anything, "file-123", contracts.GetObjectOptions{MatchETag: "etag-1"}).
+		Return(second, contracts.StoredObjectInfo{Size: 17, ETag: "etag-2"}, nil).Once()
+	enc.On("DecryptFileStream", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+
+	response, err := service.DownloadFile(context.Background(), contracts.DownloadFileRequest{FileID: "file-123", Key: []byte("k")})
+
+	assert.Nil(t, response)
+	assert.ErrorIs(t, err, ErrObjectStorageFailed)
+	assert.True(t, second.closed, "second reader must be closed when rejected")
+	enc.AssertNumberOfCalls(t, "DecryptFileStream", 1)
+}
+
+func TestFileService_DownloadFile_CanceledDuringVerifyReturnsContextError(t *testing.T) {
+	service, enc, storage, _ := newDownloadTestService()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	storage.On("GetObject", mock.Anything, "file-123", contracts.GetObjectOptions{}).
+		Return(io.NopCloser(bytes.NewReader([]byte("encrypted-file"))), contracts.StoredObjectInfo{Size: 14, ETag: "etag-1"}, nil).Once()
+	enc.On("DecryptFileStream", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(func(mock.Arguments) {
+		cancel()
+	}).Return(context.Canceled).Once()
+
+	response, err := service.DownloadFile(ctx, contracts.DownloadFileRequest{FileID: "file-123", Key: []byte("k")})
+
+	assert.Nil(t, response)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.NotErrorIs(t, err, ErrFileDecryptionFailed)
+	storage.AssertNumberOfCalls(t, "GetObject", 1)
+}
+
+type trackingReadCloser struct {
+	io.Reader
+	closed bool
+}
+
+func (r *trackingReadCloser) Close() error {
+	r.closed = true
+	return nil
 }

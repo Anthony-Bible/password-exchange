@@ -169,6 +169,21 @@ func (s *FileService) UploadChunk(ctx context.Context, req UploadChunkRequest) (
 }
 
 // DownloadFile downloads and decrypts a file.
+//
+// Delivery is all or nothing. AES-GCM authenticates each chunk on its own, but
+// whether the file is complete (no chunk missing, added or truncated) is only
+// known once the last frame has been read. Releasing plaintext chunk by chunk
+// would let a tampered stored file leak a genuine prefix before the error, so
+// the download runs in two passes:
+//
+//  1. Verify: decrypt the whole stored object into io.Discard. Any
+//     authentication, framing or chunk-count failure is returned from
+//     DownloadFile itself, before any plaintext reaches the caller.
+//  2. Stream: read the object again, pinned to the ETag seen in pass 1, and
+//     stream the decrypted bytes to the caller.
+//
+// Memory stays bounded by the frame size; the cost is reading and decrypting
+// the object twice.
 func (s *FileService) DownloadFile(ctx context.Context, req DownloadFileRequest) (*DownloadFileResponse, error) {
 	session, err := s.uploadState.GetSessionByFileID(ctx, req.FileID)
 	if err != nil {
@@ -181,10 +196,11 @@ func (s *FileService) DownloadFile(ctx context.Context, req DownloadFileRequest)
 		return nil, ErrUploadSessionNotFound
 	}
 
-	reader, size, err := s.objectStorage.GetObject(ctx, req.FileID)
+	reader, info, err := s.objectStorage.GetObject(ctx, req.FileID, contracts.GetObjectOptions{})
 	if err != nil {
 		return nil, wrapWithSentinel(ErrObjectStorageFailed, err)
 	}
+	size := info.Size
 
 	if session.TotalSize > 0 && session.TotalChunks > 0 {
 		maxEncryptedSize := addEncryptedStoredOverhead(session.TotalSize, session.TotalChunks)
@@ -220,18 +236,33 @@ func (s *FileService) DownloadFile(ctx context.Context, req DownloadFileRequest)
 	}
 
 	fileMeta := secondary.FileMeta{FileID: req.FileID, TotalChunks: session.TotalChunks, MaxFrameSize: maxFrameSize}
+
+	// Pass 1: authenticate the whole file without releasing any plaintext.
+	verifyErr := s.encryptionService.DecryptFileStream(ctx, reader, io.Discard, req.Key, fileMeta)
+	_ = reader.Close()
+	if verifyErr != nil {
+		return nil, classifyDecryptError(ctx, verifyErr)
+	}
+
+	// Pass 2: re-read the exact version that was verified.
+	reader, streamInfo, err := s.objectStorage.GetObject(ctx, req.FileID, contracts.GetObjectOptions{MatchETag: info.ETag})
+	if err != nil {
+		return nil, wrapWithSentinel(ErrObjectStorageFailed, err)
+	}
+	if streamInfo.Size != info.Size || (info.ETag != "" && streamInfo.ETag != info.ETag) {
+		_ = reader.Close()
+		return nil, wrapWithSentinel(ErrObjectStorageFailed, errors.New("stored object changed between verification and streaming"))
+	}
+
 	decryptedReader, decryptedWriter := io.Pipe()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		defer func() { _ = reader.Close() }()
 		if err := s.encryptionService.DecryptFileStream(ctx, reader, decryptedWriter, req.Key, fileMeta); err != nil {
-			// Only I/O errors while reading ciphertext should be treated as storage failures.
-			if errors.Is(err, secondary.ErrCiphertextReadFailed) {
-				_ = decryptedWriter.CloseWithError(wrapWithSentinel(ErrObjectStorageFailed, err))
-			} else {
-				_ = decryptedWriter.CloseWithError(wrapWithSentinel(ErrFileDecryptionFailed, err))
-			}
+			// Pass 1 already authenticated this version, so an error here is a
+			// storage read failure, a cancellation, or a write to a closed pipe.
+			_ = decryptedWriter.CloseWithError(classifyDecryptError(ctx, err))
 			return
 		}
 		_ = decryptedWriter.Close()
@@ -341,6 +372,21 @@ func validateChunkRequest(req UploadChunkRequest) error {
 		return ErrInvalidChunkIndex
 	}
 	return nil
+}
+
+// classifyDecryptError maps a DecryptFileStream error to a domain error. I/O
+// errors while reading ciphertext are storage failures, cancellation is passed
+// through as the context error, and anything else means the stored file failed
+// authentication or framing checks.
+func classifyDecryptError(ctx context.Context, err error) error {
+	switch {
+	case errors.Is(err, secondary.ErrCiphertextReadFailed):
+		return wrapWithSentinel(ErrObjectStorageFailed, err)
+	case ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
+		return err
+	default:
+		return wrapWithSentinel(ErrFileDecryptionFailed, err)
+	}
 }
 
 func wrapWithSentinel(sentinel error, err error) error {

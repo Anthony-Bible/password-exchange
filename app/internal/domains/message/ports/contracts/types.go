@@ -166,6 +166,23 @@ type CompletedPart struct {
 	ETag string
 }
 
+// GetObjectOptions controls how a stored object is read.
+type GetObjectOptions struct {
+	// MatchETag, when non-empty, makes the read succeed only if the stored
+	// object's ETag still equals this value (an HTTP If-Match precondition).
+	// It pins a second read to the exact version an earlier read returned.
+	MatchETag string
+}
+
+// StoredObjectInfo describes the stored object a read returned.
+type StoredObjectInfo struct {
+	// Size is the stored object's length in bytes.
+	Size int64
+	// ETag identifies the stored object's version. It may be empty when the
+	// backend does not report one.
+	ETag string
+}
+
 // InitiateUploadRequest is the request to start a new chunked file upload.
 type InitiateUploadRequest struct {
 	// Filename is the client-provided filename for the upload.
