@@ -257,6 +257,12 @@ func writeFileServiceError(c *gin.Context, err error, fallbackMessage string) {
 		status = http.StatusBadRequest
 		code = models.ErrorCodeValidationFailed
 		message = err.Error()
+	case errors.Is(err, domain.ErrFileDecryptionFailed):
+		// AES-GCM cannot tell a wrong key from a tampered file, so both are a
+		// client-facing failure. Keep the crypto detail out of the response.
+		status = http.StatusBadRequest
+		code = models.ErrorCodeValidationFailed
+		message = "Decryption failed: the key is invalid or the file is corrupted"
 	case errors.Is(err, domain.ErrUploadSessionNotFound):
 		status = http.StatusNotFound
 		code = models.ErrorCodeUploadSessionNotFound

@@ -494,11 +494,14 @@ func TestDownloadFileHandler_TamperedFileReturnsJSONErrorBeforeBody(t *testing.T
 	w := httptest.NewRecorder()
 	require.NotPanics(t, func() { router.ServeHTTP(w, req) })
 
-	assert.GreaterOrEqual(t, w.Code, http.StatusBadRequest)
+	// A wrong key and a tampered file are indistinguishable under AES-GCM; both
+	// are reported as a client-facing 400, not an internal server error.
+	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Empty(t, w.Header().Get("Content-Disposition"))
 	assert.Contains(t, w.Header().Get("Content-Type"), "application/json")
 	var response models.StandardErrorResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
 	assert.NotEmpty(t, response.Error)
+	assert.NotContains(t, response.Message, "chunk 3", "internal decryption details must not leak")
 	service.AssertExpectations(t)
 }
