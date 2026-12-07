@@ -83,6 +83,11 @@ func (a *FileEncryptionAdapter) GenerateKey(ctx context.Context, length int32) (
 //
 //	[uint32 big-endian length][12-byte nonce][ciphertext+16-byte tag]
 func (a *FileEncryptionAdapter) EncryptChunk(_ context.Context, data []byte, key []byte, meta secondary.ChunkMeta) ([]byte, error) {
+	aad, err := chunkAAD(meta.FileID, meta.ChunkIndex, meta.TotalChunks)
+	if err != nil {
+		return nil, err
+	}
+
 	gcm, err := newGCM(key)
 	if err != nil {
 		return nil, err
@@ -93,7 +98,6 @@ func (a *FileEncryptionAdapter) EncryptChunk(_ context.Context, data []byte, key
 		return nil, fmt.Errorf("crypto: generating nonce: %w", err)
 	}
 
-	aad := chunkAAD(meta.FileID, meta.ChunkIndex, meta.TotalChunks)
 	sealed := gcm.Seal(nonce, nonce, data, aad)
 
 	frame := make([]byte, 4+len(sealed))
@@ -117,6 +121,13 @@ func (a *FileEncryptionAdapter) DecryptFile(ctx context.Context, data []byte, ke
 // DecryptFileStream incrementally parses framed encrypted chunks from src,
 // authenticates each chunk with position-bound AAD, and writes plaintext to dst.
 func (a *FileEncryptionAdapter) DecryptFileStream(ctx context.Context, src io.Reader, dst io.Writer, key []byte, meta secondary.FileMeta) error {
+	// A total of zero is allowed: it only ever matches an empty stream, and no
+	// chunk is opened. Any total that would wrap in the AAD is refused up front
+	// so no plaintext is written for a file whose positions cannot be bound.
+	if meta.TotalChunks < 0 || int64(meta.TotalChunks) > secondary.MaxChunkPosition {
+		return fmt.Errorf("%w: total %d", secondary.ErrChunkPositionOutOfRange, meta.TotalChunks)
+	}
+
 	gcm, err := newGCM(key)
 	if err != nil {
 		return err
@@ -178,7 +189,10 @@ func (a *FileEncryptionAdapter) DecryptFileStream(ctx context.Context, src io.Re
 		}
 
 		nonce, ciphertext := sealed[:nonceSize], sealed[nonceSize:]
-		aad := chunkAAD(meta.FileID, chunkCount, meta.TotalChunks)
+		aad, err := chunkAAD(meta.FileID, chunkCount, meta.TotalChunks)
+		if err != nil {
+			return err
+		}
 		plaintext, err := gcm.Open(nil, nonce, ciphertext, aad)
 		if err != nil {
 			return fmt.Errorf("%w: authenticating chunk %d: %v", ErrMalformedCiphertext, chunkCount, err)
@@ -241,10 +255,19 @@ func parseFrames(data []byte) ([][]byte, error) {
 // fixed-width index and total precede the variable-length file ID so the
 // encoding is unambiguous, and both encrypt and decrypt sides construct it
 // identically.
-func chunkAAD(fileID string, chunkIndex, totalChunks int) []byte {
+//
+// It refuses any position outside 1 <= chunkIndex <= totalChunks <=
+// MaxChunkPosition: past 2^32-1 the uint32 casts would wrap, so chunk 2^32+1
+// would get chunk 1's AAD and could be moved without failing authentication.
+// Bounds are compared as int64 so the check also compiles on 32-bit builds.
+func chunkAAD(fileID string, chunkIndex, totalChunks int) ([]byte, error) {
+	idx, total := int64(chunkIndex), int64(totalChunks)
+	if idx < 1 || idx > total || total > secondary.MaxChunkPosition {
+		return nil, fmt.Errorf("%w: index %d, total %d", secondary.ErrChunkPositionOutOfRange, chunkIndex, totalChunks)
+	}
 	aad := make([]byte, 8, 8+len(fileID))
 	binary.BigEndian.PutUint32(aad[0:4], uint32(chunkIndex))
 	binary.BigEndian.PutUint32(aad[4:8], uint32(totalChunks))
 	aad = append(aad, fileID...)
-	return aad
+	return aad, nil
 }
