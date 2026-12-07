@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"math"
+	"strconv"
 	"testing"
 
 	"github.com/Anthony-Bible/password-exchange/app/internal/domains/message/ports/secondary"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"pgregory.net/rapid"
 )
 
 // stubKeySource provides GenerateID/GenerateKey delegation and satisfies the
@@ -271,4 +274,121 @@ func TestDecryptFile_EmptyWithZeroChunks(t *testing.T) {
 	out, err := a.DecryptFile(context.Background(), []byte{}, key, secondary.FileMeta{FileID: "f", TotalChunks: 0})
 	require.NoError(t, err)
 	assert.True(t, bytes.Equal(out, []byte{}) || len(out) == 0)
+}
+
+// wideInt converts a 64-bit value to int at run time; callers skip on 32-bit
+// builds first. A constant conversion would not compile there.
+func wideInt(v int64) int { return int(v) }
+
+// skipOn32Bit skips tests whose inputs only fit in a 64-bit int.
+func skipOn32Bit(t testing.TB) {
+	if strconv.IntSize < 64 {
+		t.Skip("needs a 64-bit int to express out-of-range chunk positions")
+	}
+}
+
+// A chunk index past 2^32-1 would wrap in the uint32 AAD encoding and share
+// the AAD of a low index, so encryption must refuse it rather than seal it.
+func TestEncryptChunk_RejectsIndexBeyondUint32(t *testing.T) {
+	t.Parallel()
+	skipOn32Bit(t)
+	a := NewFileEncryptionAdapter(nil)
+	wrapped := wideInt(1<<32 + 1)
+
+	frame, err := a.EncryptChunk(context.Background(), []byte("x"), newTestKey(),
+		secondary.ChunkMeta{FileID: "f", ChunkIndex: wrapped, TotalChunks: wrapped})
+
+	require.ErrorIs(t, err, secondary.ErrChunkPositionOutOfRange)
+	assert.Nil(t, frame)
+}
+
+func TestEncryptChunk_RejectsOutOfRangePositions(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name         string
+		index, total int
+	}{
+		{"zero index", 0, 1},
+		{"negative index", -1, 1},
+		{"zero total", 1, 0},
+		{"negative total", 1, -1},
+		{"index above total", 3, 2},
+	}
+	a := NewFileEncryptionAdapter(nil)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			frame, err := a.EncryptChunk(context.Background(), []byte("x"), newTestKey(),
+				secondary.ChunkMeta{FileID: "f", ChunkIndex: tc.index, TotalChunks: tc.total})
+			require.ErrorIs(t, err, secondary.ErrChunkPositionOutOfRange)
+			assert.Nil(t, frame)
+		})
+	}
+}
+
+func TestEncryptChunk_AcceptsMaxUint32Total(t *testing.T) {
+	t.Parallel()
+	skipOn32Bit(t)
+	a := NewFileEncryptionAdapter(nil)
+	maxTotal := wideInt(math.MaxUint32)
+
+	frame, err := a.EncryptChunk(context.Background(), []byte("x"), newTestKey(),
+		secondary.ChunkMeta{FileID: "f", ChunkIndex: maxTotal, TotalChunks: maxTotal})
+
+	require.NoError(t, err)
+	assert.NotEmpty(t, frame)
+}
+
+// A file whose expected total wraps to the total of a genuine file must not
+// decrypt: the wrapped total is refused before any chunk is opened.
+func TestDecryptFileStream_RejectsTotalBeyondUint32(t *testing.T) {
+	t.Parallel()
+	skipOn32Bit(t)
+	a := NewFileEncryptionAdapter(nil)
+	key := newTestKey()
+	blob := encryptAll(t, a, key, "f", [][]byte{[]byte("only")})
+
+	var out bytes.Buffer
+	err := a.DecryptFileStream(context.Background(), bytes.NewReader(blob), &out, key,
+		secondary.FileMeta{FileID: "f", TotalChunks: wideInt(1<<32 + 1)})
+
+	require.ErrorIs(t, err, secondary.ErrChunkPositionOutOfRange)
+	assert.Zero(t, out.Len())
+}
+
+func TestDecryptFileStream_RejectsNegativeTotal(t *testing.T) {
+	t.Parallel()
+	a := NewFileEncryptionAdapter(nil)
+	key := newTestKey()
+	blob := encryptAll(t, a, key, "f", [][]byte{[]byte("only")})
+
+	var out bytes.Buffer
+	err := a.DecryptFileStream(context.Background(), bytes.NewReader(blob), &out, key,
+		secondary.FileMeta{FileID: "f", TotalChunks: -1})
+
+	require.ErrorIs(t, err, secondary.ErrChunkPositionOutOfRange)
+	assert.Zero(t, out.Len())
+}
+
+// Property: over positions drawn well beyond the uint32 range, encryption
+// succeeds exactly when 1 <= idx <= total <= 2^32-1, and accepted positions
+// round-trip only at the position they were sealed for.
+func TestEncryptChunk_PositionRangeProperty(t *testing.T) {
+	skipOn32Bit(t)
+	a := NewFileEncryptionAdapter(nil)
+	key := newTestKey()
+	rapid.Check(t, func(rt *rapid.T) {
+		idx := rapid.Int64Range(-2, int64(1)<<33).Draw(rt, "idx")
+		total := rapid.Int64Range(-2, int64(1)<<33).Draw(rt, "total")
+		inRange := idx >= 1 && idx <= total && total <= math.MaxUint32
+
+		_, err := a.EncryptChunk(context.Background(), []byte("p"), key,
+			secondary.ChunkMeta{FileID: "f", ChunkIndex: int(idx), TotalChunks: int(total)})
+		if inRange && err != nil {
+			rt.Fatalf("in-range position (%d, %d) rejected: %v", idx, total, err)
+		}
+		if !inRange && !errors.Is(err, secondary.ErrChunkPositionOutOfRange) {
+			rt.Fatalf("out-of-range position (%d, %d) accepted or wrong error: %v", idx, total, err)
+		}
+	})
 }

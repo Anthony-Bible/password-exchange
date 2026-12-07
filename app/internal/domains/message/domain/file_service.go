@@ -15,6 +15,13 @@ import (
 
 const fileUploadSessionTTL = 24 * time.Hour
 
+// MaxUploadChunks is the most chunks a single upload may be split into. It
+// matches the S3 multipart limit of 10,000 parts, so an upload with tiny chunks
+// is refused up front instead of failing late at the object store. It also
+// keeps the count well inside the int32 session column and the uint32 chunk
+// AAD encoding, whose wrap past 2^32-1 would let chunks change position.
+const MaxUploadChunks = 10000
+
 // FileService provides chunked encrypted file upload operations.
 type FileService struct {
 	encryptionService secondary.FileEncryptionServicePort
@@ -49,6 +56,13 @@ func (s *FileService) InitiateUpload(ctx context.Context, req InitiateUploadRequ
 	if req.TotalSize > s.maxFileSize {
 		return nil, ErrFileTooLarge
 	}
+	// Ceiling division written as (n-1)/d + 1 so a huge ChunkSize cannot
+	// overflow int64 the way n + d - 1 could. TotalSize > 0, so this is >= 1.
+	chunkCount := (req.TotalSize-1)/req.ChunkSize + 1
+	if chunkCount < 1 || chunkCount > MaxUploadChunks {
+		return nil, fmt.Errorf("%w: %d chunks exceeds the limit of %d", ErrInvalidUploadRequest, chunkCount, MaxUploadChunks)
+	}
+	totalChunks := int(chunkCount)
 
 	fileID, err := s.encryptionService.GenerateID(ctx)
 	if err != nil {
@@ -70,7 +84,6 @@ func (s *FileService) InitiateUpload(ctx context.Context, req InitiateUploadRequ
 		return nil, wrapWithSentinel(ErrObjectStorageFailed, err)
 	}
 
-	totalChunks := int((req.TotalSize + req.ChunkSize - 1) / req.ChunkSize)
 	now := time.Now()
 	session := contracts.FileUploadSession{
 		SessionID:     sessionID,

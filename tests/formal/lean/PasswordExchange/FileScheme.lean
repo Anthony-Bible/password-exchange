@@ -9,14 +9,19 @@ Model of `EncryptChunk` and `DecryptFileStream`
 (`app/internal/domains/message/adapters/secondary/crypto/file_encryption.go`).
 
 `decryptStream` returns `(written, result)`: the bytes handed to `dst` and the
-final error or success. Checks happen in Go's order, per frame:
+final error or success. Before any frame, a total of 2^32 or more is refused
+(`ErrChunkPositionOutOfRange`), then the key length is checked. Then, in Go's
+order, per frame:
 
 1. read the 4-byte prefix (none left: end of stream; 1–3 bytes: malformed);
 2. size = 0 or size > maxFrameSize: malformed;
 3. count+1 > TotalChunks: count mismatch;
 4. fewer than size bytes left: malformed;
 5. body < 12 + 16 bytes: malformed;
-6. open with AAD (fileID, count+1, TotalChunks): fail → malformed;
+6. open with AAD (fileID, count+1, TotalChunks): fail → malformed. Go builds it
+   with the checked `chunkAAD`, whose range check cannot fail here: 1 ≤ count+1,
+   step 3 gives count+1 ≤ TotalChunks, and the entry check gives TotalChunks < 2^32.
+   So the model uses the raw `aad`;
 7. write the plaintext, then continue.
 
 At end of stream, count ≠ TotalChunks is a count mismatch.
@@ -36,6 +41,7 @@ inductive FileErr where
   | invalidKeyLength
   | malformed
   | countMismatch
+  | positionOutOfRange
   deriving DecidableEq, Repr
 
 def defaultMaxFrame : Nat := 100 * 1024 * 1024 + 28
@@ -44,11 +50,15 @@ def effectiveMaxFrame (m : Int) : Nat := if m ≤ 0 then defaultMaxFrame else m.
 
 variable (A : IdealAEAD)
 
-/-- `EncryptChunk` with the given nonce. -/
+/-- `EncryptChunk` with the given nonce. As in Go, the position is checked
+(by `chunkAAD`) before the key. -/
 def encryptChunk (key nonce data : Bytes) (idx total : Nat) (fileID : Bytes) :
     Except FileErr Bytes :=
-  if key.length ≠ 32 then .error .invalidKeyLength
-  else .ok (encodeFrame (nonce ++ A.Seal key nonce data (aad idx total fileID)))
+  match chunkAAD idx total fileID with
+  | none => .error .positionOutOfRange
+  | some a =>
+    if key.length ≠ 32 then .error .invalidKeyLength
+    else .ok (encodeFrame (nonce ++ A.Seal key nonce data a))
 
 /-- The honest upload: chunk `i` (1-based) of `cs = [(nonce, data), …]`, in order. -/
 def sealFrames (key fileID : Bytes) (total : Nat) : Nat → List (Bytes × Bytes) → List Bytes
@@ -56,8 +66,11 @@ def sealFrames (key fileID : Bytes) (total : Nat) : Nat → List (Bytes × Bytes
   | i, (n, d) :: cs =>
     encodeFrame (n ++ A.Seal key n d (aad i total fileID)) :: sealFrames key fileID total (i + 1) cs
 
+/-- The honest upload of `cs`, one `EncryptChunk` per chunk. Chunk 1 already
+fails the position check when there are 2^32 or more chunks. -/
 def encryptFile (key fileID : Bytes) (cs : List (Bytes × Bytes)) : Except FileErr Bytes :=
-  if key.length ≠ 32 then .error .invalidKeyLength
+  if 2^32 ≤ cs.length then .error .positionOutOfRange
+  else if key.length ≠ 32 then .error .invalidKeyLength
   else .ok (sealFrames A key fileID cs.length 1 cs).flatten
 
 def decryptLoop (key fileID : Bytes) (total maxFrame : Nat) :
@@ -82,7 +95,8 @@ def decryptLoop (key fileID : Bytes) (total maxFrame : Nat) :
 /-- `DecryptFileStream`. -/
 def decryptStream (key fileID : Bytes) (total maxFrame : Nat) (input : Bytes) :
     Bytes × Except FileErr Unit :=
-  if key.length ≠ 32 then ([], .error .invalidKeyLength)
+  if 2^32 ≤ total then ([], .error .positionOutOfRange)
+  else if key.length ≠ 32 then ([], .error .invalidKeyLength)
   else decryptLoop A key fileID total maxFrame input.length 0 input
 
 /-- Fuel is an artefact of the model: any amount ≥ the input length agrees. -/
@@ -265,21 +279,54 @@ theorem stream_output_is_prefix (key fileID input : Bytes) (total maxFrame : Nat
   unfold decryptStream
   split
   · exact ⟨[], [], input, Chain.nil _, by simp, by simp, by simp, rfl, by simp⟩
+  split
+  · exact ⟨[], [], input, Chain.nil _, by simp, by simp, by simp, rfl, by simp⟩
   · obtain ⟨fs, pts, rest, hch, hwf, hlen, hin, hout, hok⟩ :=
       loop_prefix A key fileID total maxFrame input.length 0 input
     exact ⟨fs, pts, rest, hch, hwf, by omega, hin, hout, fun h => by
       obtain ⟨h1, h2⟩ := hok h; exact ⟨by omega, h2⟩⟩
 
-/-- A key that is not 32 bytes writes nothing and fails. -/
+/-- A key that is not 32 bytes writes nothing and fails (for a total in range;
+a total out of range fails first, `decrypt_rejects_wrapping_total`). -/
 theorem file_key_len_rejected (key fileID input : Bytes) (total maxFrame : Nat)
-    (hk : key.length ≠ 32) :
+    (hk : key.length ≠ 32) (htotal : total < 2^32) :
     decryptStream A key fileID total maxFrame input = ([], .error .invalidKeyLength) := by
-  simp [decryptStream, hk]
+  simp [decryptStream, hk, Nat.not_le.mpr htotal]
+
+/-- A total that would wrap in the AAD writes nothing and fails, before any
+frame is read. -/
+theorem decrypt_rejects_wrapping_total (key fileID input : Bytes) (total maxFrame : Nat)
+    (htotal : 2^32 ≤ total) :
+    decryptStream A key fileID total maxFrame input = ([], .error .positionOutOfRange) := by
+  simp [decryptStream, htotal]
+
+/-- Encryption refuses a position outside `1 ≤ idx ≤ total < 2^32`, whatever the key. -/
+theorem encryptChunk_out_of_range (key nonce data : Bytes) (idx total : Nat) (fileID : Bytes)
+    (h : ¬ InRange idx total) :
+    encryptChunk A key nonce data idx total fileID = .error .positionOutOfRange := by
+  simp [encryptChunk, chunkAAD, h]
+
+/-- Every frame `EncryptChunk` produces is a genuine seal for an in-range
+position. -/
+theorem encryptChunk_ok (key nonce data : Bytes) (idx total : Nat) (fileID frame : Bytes)
+    (hn : nonce.length = 12)
+    (h : encryptChunk A key nonce data idx total fileID = .ok frame) :
+    InRange idx total ∧ SealedFrame A key fileID idx total data frame := by
+  unfold encryptChunk chunkAAD at h
+  by_cases hr : InRange idx total
+  · by_cases hk : key.length = 32
+    · simp only [hr, hk, ite_true, ne_eq, not_true_eq_false, ite_false,
+        Except.ok.injEq] at h
+      exact ⟨hr, nonce, hn, h.symm⟩
+    · simp [hr, hk] at h
+  · simp [hr] at h
 
 /-- (9) A zero length prefix is rejected before anything is written. -/
 theorem parse_rejects_zero_length (key fileID rest : Bytes) (total maxFrame : Nat) :
     ∃ e, decryptStream A key fileID total maxFrame (u32be 0 ++ rest) = ([], .error e) := by
   unfold decryptStream
+  split
+  · exact ⟨_, rfl⟩
   split
   · exact ⟨_, rfl⟩
   simp only [u32be, List.cons_append, List.nil_append, List.length_cons, decryptLoop]
@@ -294,6 +341,8 @@ theorem parse_rejects_overlong (key fileID body : Bytes) (total maxFrame n : Nat
   unfold decryptStream
   split
   · exact ⟨_, rfl⟩
+  split
+  · exact ⟨_, rfl⟩
   simp only [u32be, List.cons_append, List.nil_append, List.length_cons, decryptLoop,
     u32val_u32be hn]
   repeat' (first | exact ⟨_, rfl⟩ | omega | split)
@@ -303,6 +352,8 @@ theorem parse_rejects_oversize (key fileID body : Bytes) (total maxFrame n : Nat
     (hn : n < 2^32) (hbig : maxFrame < n) :
     ∃ e, decryptStream A key fileID total maxFrame (u32be n ++ body) = ([], .error e) := by
   unfold decryptStream
+  split
+  · exact ⟨_, rfl⟩
   split
   · exact ⟨_, rfl⟩
   simp only [u32be, List.cons_append, List.nil_append, List.length_cons, decryptLoop,
@@ -357,13 +408,14 @@ theorem file_roundtrip (key fileID : Bytes) (cs : List (Bytes × Bytes)) (maxFra
     (hk : key.length = 32)
     (hn : ∀ p ∈ cs, p.1.length = 12)
     (hfit : ∀ p ∈ cs, ∀ i, 12 + (A.Seal key p.1 p.2 (aad i cs.length fileID)).length ≤ maxFrame)
-    (hmax : maxFrame < 2^32) :
+    (hmax : maxFrame < 2^32) (hlen : cs.length < 2^32) :
     ∃ bytes, encryptFile A key fileID cs = .ok bytes ∧
       decryptStream A key fileID cs.length maxFrame bytes = ((cs.map Prod.snd).flatten, .ok ()) := by
-  refine ⟨(sealFrames A key fileID cs.length 1 cs).flatten, by simp [encryptFile, hk], ?_⟩
+  have hwrap : ¬ 2^32 ≤ cs.length := Nat.not_le.mpr hlen
+  refine ⟨(sealFrames A key fileID cs.length 1 cs).flatten, by simp [encryptFile, hk, hwrap], ?_⟩
   have := loop_sealed A key fileID cs.length maxFrame hmax cs 0
     (sealFrames A key fileID cs.length 1 cs).flatten.length hn hfit (by simp) (Nat.le_refl _)
-  simp only [decryptStream, hk, ne_eq, not_true_eq_false, ite_false]
+  simp only [decryptStream, hwrap, hk, ne_eq, not_true_eq_false, ite_false]
   exact this
 
 /-- (11) Truncation, at any byte, of a genuine file is rejected. -/
@@ -416,6 +468,18 @@ theorem reorder_rejected (key fileID : Bytes) (total maxFrame : Nat) (htotal : t
     have h1 : 1 + j < 2^32 := by omega
     have := aad_injective h1 htotal hi htotal (sealed_aad_eq A hpt' hsealed)
     omega
+
+/-- (11) Reordering, for frames `EncryptChunk` actually produced: the precondition
+it enforces discharges `reorder_rejected`'s `i < 2^32` and `total < 2^32`, so
+position binding holds with no side condition on the position. -/
+theorem reorder_rejected_encrypted (key fileID : Bytes) (total maxFrame : Nat)
+    (fs : List Bytes) (hwf : ∀ f ∈ fs, WellFormed f)
+    (j : Nat) (hj : j < fs.length) (i : Nat) (nonce pt : Bytes) (hn : nonce.length = 12)
+    (henc : encryptChunk A key nonce pt i total fileID = .ok fs[j]) (hmisplaced : i ≠ j + 1) :
+    ∃ e, (decryptStream A key fileID total maxFrame fs.flatten).2 = .error e := by
+  obtain ⟨⟨-, hit, htotal⟩, hsealed⟩ := encryptChunk_ok A key nonce pt i total fileID fs[j] hn henc
+  exact reorder_rejected A key fileID total maxFrame htotal fs hwf j hj i pt (by omega) hsealed
+    hmisplaced
 
 /-- (11) A frame sealed for another file ID, spliced in anywhere among well-formed
 frames, is rejected — whatever index and total it was sealed for. -/

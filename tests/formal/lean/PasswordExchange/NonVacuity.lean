@@ -33,7 +33,18 @@ theorem toy_file_roundtrip :
       rcases hp with rfl | rfl <;>
         simp [toyAEAD, toySeal, esc_length, aad, toyKey, toyNonce, toyFileID])
     (by decide)
+    (by simp)
   simpa using this
+
+/-- The precondition is not vacuous either: chunk 1 of 2 encrypts, and the
+position `aad_wraps` collides with chunk 1 is refused. -/
+theorem toy_encryptChunk_range :
+    (∃ f, encryptChunk toyAEAD toyKey toyNonce [1] 1 2 toyFileID = .ok f) ∧
+    encryptChunk toyAEAD toyKey toyNonce [1] (2^32 + 1) (2^32 + 1) toyFileID =
+      .error .positionOutOfRange := by
+  refine ⟨⟨encodeFrame (toyNonce ++ toyAEAD.Seal toyKey toyNonce [1] (aad 1 2 toyFileID)), ?_⟩,
+    encryptChunk_out_of_range _ _ _ _ _ _ _ (by simp [InRange])⟩
+  simp [encryptChunk, chunkAAD, InRange, toyKey]
 
 theorem toy_msg_roundtrip :
     ∃ w p, msgEncrypt toyAEAD toyKey toyNonce [104, 105] = .ok w ∧

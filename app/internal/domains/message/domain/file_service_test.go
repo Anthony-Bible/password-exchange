@@ -710,3 +710,55 @@ func (r *trackingReadCloser) Close() error {
 	r.closed = true
 	return nil
 }
+
+// Uploads needing more chunks than MaxUploadChunks are rejected before any ID,
+// key, multipart upload or session is created; the limit itself is accepted.
+func TestFileService_InitiateUpload_ChunkCountLimit(t *testing.T) {
+	cases := []struct {
+		name      string
+		totalSize int64
+		chunkSize int64
+		wantErr   error
+	}{
+		{"exactly MaxUploadChunks", MaxUploadChunks, 1, nil},
+		{"one chunk over MaxUploadChunks", MaxUploadChunks + 1, 1, ErrInvalidUploadRequest},
+		{"partial last chunk over the limit", MaxUploadChunks*4 + 1, 4, ErrInvalidUploadRequest},
+		{"tiny chunks within the size limit", 100 * 1024 * 1024, 1, ErrInvalidUploadRequest},
+		{"bundled client: 100 MiB in 5 MiB chunks", 100 * 1024 * 1024, 5 * 1024 * 1024, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			enc := new(mockFileEncryptionService)
+			storage := new(mockObjectStoragePort)
+			state := new(mockUploadStatePort)
+			service := NewFileService(enc, storage, state, logtest.NewNoop(), 100*1024*1024)
+
+			if tc.wantErr == nil {
+				enc.On("GenerateID", mock.Anything).Return("file-1", nil).Once()
+				enc.On("GenerateID", mock.Anything).Return("session-1", nil).Once()
+				enc.On("GenerateKey", mock.Anything, int32(32)).Return([]byte("k"), nil).Once()
+				storage.On("InitiateMultipartUpload", mock.Anything, "file-1", "").Return("upload-1", nil).Once()
+				state.On("CreateSession", mock.Anything, mock.Anything).Return(nil).Once()
+			}
+
+			resp, err := service.InitiateUpload(context.Background(), contracts.InitiateUploadRequest{
+				TotalSize: tc.totalSize,
+				ChunkSize: tc.chunkSize,
+			})
+
+			if tc.wantErr != nil {
+				assert.Nil(t, resp)
+				assert.ErrorIs(t, err, tc.wantErr)
+				enc.AssertNotCalled(t, "GenerateID", mock.Anything)
+				storage.AssertNotCalled(t, "InitiateMultipartUpload", mock.Anything, mock.Anything, mock.Anything)
+				state.AssertNotCalled(t, "CreateSession", mock.Anything, mock.Anything)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, resp)
+			enc.AssertExpectations(t)
+			storage.AssertExpectations(t)
+			state.AssertExpectations(t)
+		})
+	}
+}

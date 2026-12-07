@@ -20,6 +20,10 @@ const (
 	EncryptedFrameStoredOverheadBytes = FrameLengthPrefixBytes + EncryptedFramePayloadOverheadBytes
 )
 
+// MaxChunkPosition is the largest chunk index or total chunk count the AAD
+// encoding can represent without wrapping: both are written as uint32.
+const MaxChunkPosition = int64(1<<32 - 1)
+
 var (
 	// ErrMalformedCiphertext indicates the stored framing could not be parsed.
 	ErrMalformedCiphertext = errors.New("crypto: malformed encrypted chunk framing")
@@ -29,6 +33,11 @@ var (
 	// ErrCiphertextReadFailed indicates an underlying I/O error occurred while
 	// reading the ciphertext stream (e.g., object storage/network failure).
 	ErrCiphertextReadFailed = errors.New("crypto: failed to read ciphertext stream")
+	// ErrChunkPositionOutOfRange indicates a chunk index or total chunk count
+	// outside 1 <= index <= total <= MaxChunkPosition. Values past that bound
+	// would wrap in the fixed-width uint32 AAD encoding and let two positions
+	// share one AAD, so they are refused rather than encrypted or decrypted.
+	ErrChunkPositionOutOfRange = errors.New("crypto: chunk index or total chunk count out of range")
 )
 
 // ChunkMeta carries the per-chunk context bound into the authenticated

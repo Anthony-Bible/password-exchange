@@ -12,8 +12,10 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/Anthony-Bible/password-exchange/app/internal/domains/message/ports/secondary"
@@ -81,30 +83,64 @@ func TestFormal_U32BE_MatchesModelVectors(t *testing.T) {
 	}
 }
 
+// inRangeModel is the Lean `InRange`: 1 <= idx <= total < 2^32.
+func inRangeModel(idx, total int64) bool {
+	return idx >= 1 && idx <= total && total < 1<<32
+}
+
+// TestFormal_ChunkAAD_MatchesModelVectors checks the raw encoder against the
+// model's `aad` vectors, wrapping cases included, and that the checked
+// chunkAAD returns exactly those bytes in range and refuses the rest
+// (`chunkAAD` in FileAAD.lean).
 func TestFormal_ChunkAAD_MatchesModelVectors(t *testing.T) {
+	if strconv.IntSize < 64 {
+		t.Skip("the vectors include positions past 2^32")
+	}
 	for _, c := range loadFormalVectors(t).AAD {
-		got := chunkAAD(c.FileID, int(c.Idx), int(c.Total))
+		got := encodeChunkAAD(c.FileID, int(c.Idx), int(c.Total))
 		assert.Equal(t, c.Hex, hex.EncodeToString(got), "idx=%d total=%d fileID=%q", c.Idx, c.Total, c.FileID)
+
+		checked, err := chunkAAD(c.FileID, int(c.Idx), int(c.Total))
+		if inRangeModel(int64(c.Idx), int64(c.Total)) {
+			require.NoError(t, err, "idx=%d total=%d", c.Idx, c.Total)
+			assert.Equal(t, c.Hex, hex.EncodeToString(checked))
+		} else {
+			require.ErrorIs(t, err, secondary.ErrChunkPositionOutOfRange, "idx=%d total=%d", c.Idx, c.Total)
+			assert.Nil(t, checked)
+		}
 	}
 }
 
 // TestFormal_ChunkAAD_Property checks chunkAAD against the Lean definition
-// `aad i t f = u32be i ++ u32be t ++ f` on generated inputs, and that inside
-// the uint32 range the encoding can be split back apart (aad_injective).
+// `chunkAAD i t f = if InRange i t then some (u32be i ++ u32be t ++ f) else none`
+// on positions drawn well past the uint32 range, and that every accepted
+// encoding splits back into its inputs (chunkAAD_injective).
 func TestFormal_ChunkAAD_Property(t *testing.T) {
+	if strconv.IntSize < 64 {
+		t.Skip("draws positions past 2^32")
+	}
 	rapid.Check(t, func(rt *rapid.T) {
-		idx := rapid.IntRange(0, 1<<32-1).Draw(rt, "idx")
-		total := rapid.IntRange(0, 1<<32-1).Draw(rt, "total")
+		idx := rapid.Int64Range(-2, 1<<33).Draw(rt, "idx")
+		total := rapid.Int64Range(-2, 1<<33).Draw(rt, "total")
 		fileID := rapid.String().Draw(rt, "fileID")
 
-		got := chunkAAD(fileID, idx, total)
+		got, err := chunkAAD(fileID, int(idx), int(total))
 
+		if !inRangeModel(idx, total) {
+			if !errors.Is(err, secondary.ErrChunkPositionOutOfRange) || got != nil {
+				rt.Fatalf("chunkAAD(%q,%d,%d) = %x, %v; model refuses it", fileID, idx, total, got, err)
+			}
+			return
+		}
+		if err != nil {
+			rt.Fatalf("chunkAAD(%q,%d,%d) rejected an in-range position: %v", fileID, idx, total, err)
+		}
 		want := append(append(u32beModel(uint64(idx)), u32beModel(uint64(total))...), fileID...)
 		if !bytes.Equal(got, want) {
 			rt.Fatalf("chunkAAD(%q,%d,%d) = %x, model = %x", fileID, idx, total, got, want)
 		}
-		if int(binary.BigEndian.Uint32(got[0:4])) != idx ||
-			int(binary.BigEndian.Uint32(got[4:8])) != total ||
+		if int64(binary.BigEndian.Uint32(got[0:4])) != idx ||
+			int64(binary.BigEndian.Uint32(got[4:8])) != total ||
 			string(got[8:]) != fileID {
 			rt.Fatalf("chunkAAD(%q,%d,%d) does not decode back to its inputs", fileID, idx, total)
 		}
