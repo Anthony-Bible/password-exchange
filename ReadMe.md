@@ -58,7 +58,7 @@ curl https://password.exchange/readyz  # upstream gRPC services reachable
 
 #### File Upload API
 
-Files can be attached to messages using a chunked, client-side-encrypted upload protocol. Files are encrypted with AES-256 before leaving the browser; the server never sees the plaintext key.
+Files can be attached to messages using a chunked upload protocol. Each chunk is encrypted server-side in-process with AES-256-GCM before storage in S3-compatible object storage; once the upload completes, the server clears the encryption key from its upload-session database so only the share link retains it (see [FILE_ENCRYPTION.md](FILE_ENCRYPTION.md)).
 
 ```bash
 # 1. Initiate an upload session (returns fileID, sessionID, and a base64url AES-256 key)

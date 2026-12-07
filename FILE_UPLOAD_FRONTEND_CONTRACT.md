@@ -116,7 +116,7 @@ All fields except `contentType` are required. `filename` and `messageID` must be
 |---|---|---|
 | Missing/invalid form fields | 400 | `validation_failed` |
 | `chunkIndex <= 0` or `totalChunks` mismatch | 400 | `validation_failed` |
-| Session not found | 404 | `message_not_found` |
+| Session not found | 404 | `upload_session_not_found` |
 | Session already complete | 400 | `validation_failed` |
 | Session expired (> 24 h) | 410 | `session_expired` |
 | Encryption or storage failure | 500 | `internal_error` |
@@ -153,8 +153,8 @@ The `X-File-Key` header is the sole key transport mechanism. The `?key=` query p
 |---|---|---|
 | `X-File-Key` header absent | 400 | `validation_failed` |
 | Key value not valid base64url | 400 | `validation_failed` |
-| `fileID` not found | 404 | `message_not_found` |
-| Wrong key / tampered ciphertext | 500 | `internal_error` |
+| `fileID` not found | 404 | `upload_session_not_found` |
+| Wrong key / tampered ciphertext | 400 | `validation_failed` |
 
 ---
 
@@ -172,7 +172,7 @@ All errors follow the RFC 7807-inspired envelope (`models/error.go`):
 }
 ```
 
-`details` is omitted when null. Known `error` codes: `validation_failed`, `message_not_found`, `session_expired`, `internal_error`, `rate_limit_exceeded`.
+`details` is omitted when null. Known `error` codes: `validation_failed`, `message_not_found`, `upload_session_not_found`, `session_expired`, `internal_error`, `rate_limit_exceeded`.
 
 ---
 
@@ -205,7 +205,7 @@ Each chunk is stored as a length-prefixed frame (`file_encryption.go:64–87`):
 - Bytes 4–15: 12-byte random nonce
 - Bytes 16–end: AES-GCM ciphertext followed immediately by the 16-byte authentication tag
 
-Produced by `gcm.Seal(nonce, nonce, data, aad)` — first argument is the output prefix, second is the nonce — yielding `[nonce ‖ ciphertext ‖ tag]`. All parts are stored contiguously in object storage; the server reads the full blob on download and parses frames sequentially.
+Produced by `gcm.Seal(nonce, nonce, data, aad)` — first argument is the output prefix, second is the nonce — yielding `[nonce ‖ ciphertext ‖ tag]`. All parts are stored contiguously in object storage; on download the server performs a two-pass verify-then-stream read via `DecryptFileStream` (Pass 1 verifies every frame into `io.Discard`; Pass 2 re-reads pinned to the Pass 1 ETag and streams decrypted bytes through an `io.Pipe`).
 
 ### 4.3 AAD Construction (Per Chunk)
 
@@ -240,22 +240,24 @@ The server generates a 32-byte AES-256 key during `InitiateUpload` (`file_servic
 The key is stored in the upload session only for the duration of the active upload, so each incoming chunk can be encrypted server-side. When the final chunk completes the upload, `CompleteSession` is called and the stored key is immediately cleared:
 
 - **Memory adapter** (`memory/upload_state.go:91`): `session.EncryptionKey = nil`
-- **Database service (SQL)** (`storage/adapters/secondary/mysql/upload_session.go`): on completion, `UPDATE file_upload_sessions SET status = ..., encryption_key = NULL WHERE session_id = ...`
+- **Database service (SQL)** (`storage/adapters/secondary/postgres/upload_session.go`, `storage/adapters/secondary/mysql/upload_session.go`): on completion, `UPDATE file_upload_sessions SET status = ..., encryption_key = NULL WHERE session_id = ...`
 
 After completion the server holds **no copy of the key**. The download endpoint relies entirely on the key the client supplies via `X-File-Key`. If the client loses the key, the file cannot be decrypted.
 
-### 5.2 Share-URL Format — Fragment `#k=`
+### 5.2 Share-URL Format — Fragment `#k=` / `#fid=…&fk=`
 
 The key travels to the recipient via a **URL fragment**. Fragments are never sent in HTTP requests, so the key never reaches the server, never appears in proxy logs, and never leaks through `Referer` headers.
 
-**Share URL format** (`file-upload.js:184–186`):
+**Share URL formats**:
 ```
 https://<host>/files/<fileID>#k=<encodedKey>
+https://<host>/decrypt/<messageID>#fid=<fileID>&fk=<encodedKey>
 ```
 
-- Fragment parameter name: **`k`** (`file-upload.js:186`: `return base + encodeURIComponent(fileID) + '#k=' + encodedKey`)
+- Standalone file links (`buildFileShareURL` in `file-upload.js`) use fragment parameter **`k`** (`#k=<encodedKey>`).
+- Combined message + file links (`app/templates/home.html`) use **`fid`** and **`fk`** (`#fid=<fileID>&fk=<encodedKey>`, sharing the fragment with `key=<e2eKey>` when client-side message E2E encryption is also enabled), read by `extractCombinedFileParams` in `file-upload.js`.
 - `<encodedKey>`: the `encodedKey` value from `InitiateUpload`, verbatim
-- The `#k=...` portion is stripped by the browser before any HTTP request
+- The `#...` fragment is stripped by the browser before any HTTP request
 
 **Relationship to the existing message decrypt-URL convention:**
 
@@ -310,7 +312,7 @@ Verify in staging that `encodedKey` never appears in:
 - **Application structured logs (slog)**: grep log output for any substring of `encodedKey` during a full upload + download cycle.
 - **Browser network inspector URL**: the `GET /api/v1/files/:fileID` request URL must contain no `key=` parameter.
 - **Referer headers**: navigate away from the download page; confirm `Referer` on the next request omits the key (fragments are excluded from `Referer` by spec — verify empirically).
-- **Server state after completion**: query the session table after `done: true`; `encryption_key` must be NULL (MySQL) or nil (memory). The server must not be able to reconstruct the key from state.
+- **Server state after completion**: query the session table after `done: true`; `encryption_key` must be NULL (Postgres/MySQL) or nil (memory). The server must not be able to reconstruct the key from state.
 
 ---
 
@@ -328,7 +330,7 @@ Verify in staging that `encodedKey` never appears in:
 
 ### Session Persistence
 
-**Durable — database service over gRPC** (`forms.go:161` `buildUploadStateAdapter` → `storageClient.NewUploadStateAdapter()`): when a database-service StorageClient is configured, upload-session state is persisted via the database service over gRPC (`storage` domain: `adapters/primary/grpc/upload_session.go` server, `adapters/secondary/mysql/upload_session.go` SQL). Durable across web-service restarts and visible to all replicas. Lookup by either `session_id` OR `file_id`. The `encryption_key` is stored only while the session is active and is cleared (set to `NULL`) on completion — after completion the server holds no copy of the key, and download relies solely on the client-supplied `X-File-Key`. The web service holds NO direct MySQL connection or `go-sql-driver` dependency; all DB access is centralized in the database service.
+**Durable — database service over gRPC** (`forms.go:162` `buildUploadStateAdapter` → `storageClient.NewUploadStateAdapter()`): when a database-service StorageClient is configured, upload-session state is persisted via the database service over gRPC (`storage` domain: `adapters/primary/grpc/upload_session.go` server, `adapters/secondary/postgres/upload_session.go` and `adapters/secondary/mysql/upload_session.go` SQL adapters). Durable across web-service restarts and visible to all replicas. Lookup by either `session_id` OR `file_id`. The `encryption_key` is stored only while the session is active and is cleared (set to `NULL`) on completion — after completion the server holds no copy of the key, and download relies solely on the client-supplied `X-File-Key`. The web service holds NO direct database connection; all DB access is centralized in the database service.
 
 **Fallback — in-memory** (`MemoryUploadStateAdapter`, `forms.go:164`): used when no StorageClient is configured. Single-replica; in-progress sessions lost on pod restart (completed files already assembled in object storage are unaffected). The in-memory adapter mirrors the same key-cleared-on-completion semantics.
 
@@ -383,9 +385,9 @@ Client                                      Server
   │                                            │
   │  fetch GET /api/v1/files/:fileID           │
   │  X-File-Key: <encodedKey>                  │
-  │───────────────────────────────────────────>│ reads all S3 parts
-  │                                            │ parses frames, AES-256-GCM decrypts
-  │  200 Content-Disposition: attachment       │   using client-supplied key only
+  │───────────────────────────────────────────>│ Pass 1: DecryptFileStream → io.Discard
+  │                                            │ Pass 2: ETag-pinned re-read, streams
+  │  200 Content-Disposition: attachment       │   plaintext using client-supplied key only
   │<───────────────────────────────────────────│ raw decrypted file bytes
   │                                            │
   │  blob → createObjectURL → <a>.click()      │
@@ -395,15 +397,15 @@ Client                                      Server
 
 ## 8. Notes for Frontend-Dev and QA
 
-1. **Response field is `encodedKey`.** Read `response.encodedKey` from the 201 JSON. (`file_handlers.go:75`)
+1. **Response field is `encodedKey`.** Read `response.encodedKey` from the 201 JSON. (`file_handlers.go:97`)
 
-2. **Fragment param is `#k=`.** Share URL: `...#k=<encodedKey>`. Read with `params.get('k')`. (`file-upload.js:186`, `file-upload.js:205`)
+2. **Fragment params are `#k=` (standalone) or `#fid=…&fk=` (combined).** Standalone URL: `...#k=<encodedKey>` read with `params.get('k')`; combined message + file link (`app/templates/home.html`): `...#fid=<fileID>&fk=<encodedKey>` read with `extractCombinedFileParams` (`file-upload.js`).
 
-3. **Download uses `X-File-Key` header only.** The `?key=` query parameter was removed. (`file_handlers.go:131, 136–138`)
+3. **Download uses `X-File-Key` header only.** The `?key=` query parameter was removed. (`file_handlers.go:173, 190`)
 
-4. **`X-File-Key` is pre-authorized for CORS.** Cross-origin `fetch()` with this header works without preflight issues. (`web/server.go:125`)
+4. **`X-File-Key` is pre-authorized for CORS.** Cross-origin `fetch()` with this header works without preflight issues. (`web/server.go:132`)
 
-5. **Key is cleared on completion — client is the only holder after upload finishes.** If the client loses `encodedKey`, the file cannot be decrypted. (`memory/upload_state.go:91`, and the database-service SQL path `storage/adapters/secondary/mysql/upload_session.go`)
+5. **Key is cleared on completion — client is the only holder after upload finishes.** If the client loses `encodedKey`, the file cannot be decrypted. (`memory/upload_state.go`, and the database-service SQL paths `storage/adapters/secondary/postgres/upload_session.go` and `storage/adapters/secondary/mysql/upload_session.go`)
 
 6. **`chunkIndex` is one-based.** First chunk is `1`. Sending `0` returns 400.
 
@@ -419,6 +421,6 @@ Client                                      Server
 
 12. **File routes return 404 silently without S3 config.** Verify all four env vars in every environment.
 
-13. **Session state is durable via the database service (gRPC) when configured**, falling back to in-memory (single-replica, lost on pod restart) when no database-service StorageClient is set. The web service holds no direct MySQL connection. The encryption key is cleared on completion in both adapters.
+13. **Session state is durable via the database service (gRPC) when configured**, falling back to in-memory (single-replica, lost on pod restart) when no database-service StorageClient is set. The web service holds no direct database connection. The encryption key is cleared on completion in both adapters.
 
 14. **QA: key must never appear in any server log or request URL.** See Section 5.5 checklist. Specifically verify `encryption_key` is NULL in the session table after upload completes.
