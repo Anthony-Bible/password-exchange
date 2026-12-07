@@ -258,16 +258,24 @@ func parseFrames(data []byte) ([][]byte, error) {
 //
 // It refuses any position outside 1 <= chunkIndex <= totalChunks <=
 // MaxChunkPosition: past 2^32-1 the uint32 casts would wrap, so chunk 2^32+1
-// would get chunk 1's AAD and could be moved without failing authentication.
-// Bounds are compared as int64 so the check also compiles on 32-bit builds.
+// would get chunk 1's AAD and could be moved without failing authentication
+// (aad_wraps in tests/formal). Bounds are compared as int64 so the check also
+// compiles on 32-bit builds.
 func chunkAAD(fileID string, chunkIndex, totalChunks int) ([]byte, error) {
 	idx, total := int64(chunkIndex), int64(totalChunks)
 	if idx < 1 || idx > total || total > secondary.MaxChunkPosition {
 		return nil, fmt.Errorf("%w: index %d, total %d", secondary.ErrChunkPositionOutOfRange, chunkIndex, totalChunks)
 	}
+	return encodeChunkAAD(fileID, chunkIndex, totalChunks), nil
+}
+
+// encodeChunkAAD is the raw encoding, u32be(idx) || u32be(total) || fileID,
+// with no range check: the casts wrap. Only chunkAAD may call it; it is kept
+// separate so the formal tests can compare it with the Lean model's `aad`.
+func encodeChunkAAD(fileID string, chunkIndex, totalChunks int) []byte {
 	aad := make([]byte, 8, 8+len(fileID))
 	binary.BigEndian.PutUint32(aad[0:4], uint32(chunkIndex))
 	binary.BigEndian.PutUint32(aad[4:8], uint32(totalChunks))
 	aad = append(aad, fileID...)
-	return aad, nil
+	return aad
 }

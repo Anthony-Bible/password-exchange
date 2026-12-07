@@ -392,26 +392,3 @@ func TestEncryptChunk_PositionRangeProperty(t *testing.T) {
 		}
 	})
 }
-
-// Property: distinct accepted (idx, total, fileID) triples give distinct AADs.
-func TestChunkAAD_InjectiveOverAcceptedPositions(t *testing.T) {
-	skipOn32Bit(t)
-	pos := func(rt *rapid.T, label string) (int, int, string) {
-		total := rapid.Int64Range(1, math.MaxUint32).Draw(rt, label+"total")
-		idx := rapid.Int64Range(1, total).Draw(rt, label+"idx")
-		id := rapid.StringN(0, 8, -1).Draw(rt, label+"id")
-		return int(idx), int(total), id
-	}
-	rapid.Check(t, func(rt *rapid.T) {
-		i1, t1, f1 := pos(rt, "a")
-		i2, t2, f2 := pos(rt, "b")
-		aad1, err := chunkAAD(f1, i1, t1)
-		require.NoError(rt, err)
-		aad2, err := chunkAAD(f2, i2, t2)
-		require.NoError(rt, err)
-		same := i1 == i2 && t1 == t2 && f1 == f2
-		if same != bytes.Equal(aad1, aad2) {
-			rt.Fatalf("AAD equality %v disagrees with triple equality %v", bytes.Equal(aad1, aad2), same)
-		}
-	})
-}
