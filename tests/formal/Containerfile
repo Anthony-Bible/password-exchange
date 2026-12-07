@@ -1,0 +1,29 @@
+# Pinned build environment for the Lean proofs. Built locally (podman) or on
+# beast (docker). The two builds share no image digest, so every input is pinned
+# instead: the base image by index digest and the Lean release tarball by sha256.
+FROM docker.io/library/debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+
+ARG LEAN_VERSION=4.36.0
+ARG LEAN_SHA256_amd64=2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb
+ARG LEAN_SHA256_arm64=35471998152191ef809418ce5bf61f8fc5f209e5e3be05b48bdc4949fdb3e726
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl zstd git \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN set -eu; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+      amd64) suffix=linux;         sum="$LEAN_SHA256_amd64" ;; \
+      arm64) suffix=linux_aarch64; sum="$LEAN_SHA256_arm64" ;; \
+      *) echo "unsupported arch $arch" >&2; exit 1 ;; \
+    esac; \
+    f="lean-${LEAN_VERSION}-${suffix}.tar.zst"; \
+    curl -fsSL -o "/tmp/$f" "https://github.com/leanprover/lean4/releases/download/v${LEAN_VERSION}/$f"; \
+    echo "$sum  /tmp/$f" | sha256sum -c -; \
+    mkdir -p /opt/lean; \
+    tar --zstd -xf "/tmp/$f" -C /opt/lean --strip-components=1; \
+    rm "/tmp/$f"
+
+ENV PATH=/opt/lean/bin:$PATH
+WORKDIR /w
