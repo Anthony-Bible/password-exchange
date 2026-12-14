@@ -46,22 +46,6 @@ def test_postgres_url_roundtrips_arbitrary_credentials(user, password, db, host,
     )
 
 
-@settings(max_examples=200)
-@given(user=text, password=text, db=db_text, host=hostname, p=port)
-def test_mysql_url_roundtrips_arbitrary_credentials_with_host_port(user, password, db, host, p):
-    env = {
-        "PASSWORDEXCHANGE_DBDRIVER": "mysql",
-        "OAUTHDB_USER": user,
-        "OAUTHDB_PASSWORD": password,
-        "OAUTHDB_NAME": db,
-        "PASSWORDEXCHANGE_DBHOST": f"{host}:{p}",
-    }
-    url = roundtrip(oauth_db.build_url(env))
-    assert (url.username, url.password, url.host, url.port, url.database) == (
-        user, password, host, p, db,
-    )
-
-
 BASE = {
     "OAUTHDB_USER": "u",
     "OAUTHDB_PASSWORD": "pw",
@@ -70,21 +54,18 @@ BASE = {
 }
 
 
-def test_default_driver_is_mysql_via_mysqldb():
+def test_default_driver_is_postgres_via_psycopg3():
     url = oauth_db.build_url(dict(BASE))
-    assert url.drivername == "mysql+mysqldb"
-    assert (url.host, url.port) == ("db.internal", None)
+    assert url.drivername == "postgresql+psycopg"
+    assert (url.host, url.port) == ("db.internal", 5432)
 
 
-def test_mysql_host_without_port_keeps_port_unset():
-    url = oauth_db.build_url({**BASE, "PASSWORDEXCHANGE_DBDRIVER": "mysql"})
-    assert url.drivername == "mysql+mysqldb"
-    assert url.port is None
-
-
-def test_mysql_host_with_port_is_split():
-    url = oauth_db.build_url({**BASE, "PASSWORDEXCHANGE_DBHOST": "db.internal:3307"})
-    assert (url.host, url.port) == ("db.internal", 3307)
+@settings(max_examples=200)
+@given(driver=st.text(min_size=1, max_size=20).filter(lambda d: d != "postgres"))
+def test_any_driver_other_than_postgres_is_rejected(driver):
+    with pytest.raises(ValueError, match="PASSWORDEXCHANGE_DBDRIVER") as excinfo:
+        oauth_db.build_url({**BASE, "PASSWORDEXCHANGE_DBDRIVER": driver})
+    assert "expected 'postgres'" in str(excinfo.value)
 
 
 def test_postgres_uses_psycopg3_and_defaults_port_5432():
@@ -111,16 +92,11 @@ def test_unknown_driver_fails_naming_the_variable(fn):
         getattr(oauth_db, fn)({**BASE, "PASSWORDEXCHANGE_DBDRIVER": "bogus"})
 
 
-@pytest.mark.parametrize(
-    "driver, overrides, variable",
-    [
-        ("postgres", {"PASSWORDEXCHANGE_DBPORT": "not-a-port"}, "PASSWORDEXCHANGE_DBPORT"),
-        ("mysql", {"PASSWORDEXCHANGE_DBHOST": "db.internal:not-a-port"}, "PASSWORDEXCHANGE_DBHOST"),
-    ],
-)
-def test_non_numeric_port_fails_naming_the_variable(driver, overrides, variable):
-    with pytest.raises(ValueError, match=variable):
-        oauth_db.build_url({**BASE, "PASSWORDEXCHANGE_DBDRIVER": driver, **overrides})
+def test_non_numeric_port_fails_naming_the_variable():
+    with pytest.raises(ValueError, match="PASSWORDEXCHANGE_DBPORT"):
+        oauth_db.build_url(
+            {**BASE, "PASSWORDEXCHANGE_DBDRIVER": "postgres", "PASSWORDEXCHANGE_DBPORT": "not-a-port"}
+        )
 
 
 def test_make_engine_defaults_to_one_connection_and_pings():
@@ -178,17 +154,16 @@ def test_make_engine_uses_the_url_from_build_url():
 
 @settings(max_examples=200)
 @given(user=text, password=text, db=text, host=hostname, p=port)
-def test_url_object_carries_arbitrary_values_verbatim_for_both_drivers(user, password, db, host, p):
-    for driver, dbhost in (("postgres", host), ("mysql", f"{host}:{p}")):
-        env = {
-            "PASSWORDEXCHANGE_DBDRIVER": driver,
-            "OAUTHDB_USER": user,
-            "OAUTHDB_PASSWORD": password,
-            "OAUTHDB_NAME": db,
-            "PASSWORDEXCHANGE_DBHOST": dbhost,
-            "PASSWORDEXCHANGE_DBPORT": str(p),
-        }
-        url = oauth_db.build_url(env)
-        assert (url.username, url.password, url.host, url.port, url.database) == (
-            user, password, host, p, db,
-        )
+def test_url_object_carries_arbitrary_values_verbatim(user, password, db, host, p):
+    env = {
+        "PASSWORDEXCHANGE_DBDRIVER": "postgres",
+        "OAUTHDB_USER": user,
+        "OAUTHDB_PASSWORD": password,
+        "OAUTHDB_NAME": db,
+        "PASSWORDEXCHANGE_DBHOST": host,
+        "PASSWORDEXCHANGE_DBPORT": str(p),
+    }
+    url = oauth_db.build_url(env)
+    assert (url.username, url.password, url.host, url.port, url.database) == (
+        user, password, host, p, db,
+    )

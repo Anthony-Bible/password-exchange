@@ -1,5 +1,5 @@
-"""slack-sdk SQLAlchemy stores behave identically on Postgres 18 and MySQL 8.0
-when the engine comes from oauth_db.make_engine."""
+"""slack-sdk SQLAlchemy stores work on Postgres 18 when the engine comes from
+oauth_db.make_engine."""
 import logging
 import time
 
@@ -15,10 +15,9 @@ CLIENT_ID = "111.222"
 log = logging.getLogger("test")
 
 
-@pytest.fixture(params=["postgres", "mysql"])
-def engine(request):
-    env = request.getfixturevalue(f"{request.param}_env")
-    eng = oauth_db.make_engine(env)
+@pytest.fixture
+def engine(postgres_env):
+    eng = oauth_db.make_engine(postgres_env)
     yield eng
     meta = sqlalchemy.MetaData()
     meta.reflect(bind=eng)
