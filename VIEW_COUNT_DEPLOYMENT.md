@@ -38,7 +38,7 @@ UPDATE messages SET view_count = 0 WHERE view_count IS NULL;
 ### Core Implementation
 - `app/internal/domains/storage/domain/entities.go` - Added ViewCount field to Message entity
 - `app/internal/domains/storage/domain/service.go` - Updated to use atomic view counting
-- `app/internal/domains/storage/adapters/secondary/mysql/adapter.go` - Implemented atomic increment and deletion
+- `app/internal/domains/storage/adapters/secondary/postgres/adapter.go` - Implements atomic increment and deletion
 - `protos/database.proto` - Added view_count field to SelectResponse
 
 ### Service Layer Updates  

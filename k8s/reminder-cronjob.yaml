@@ -22,9 +22,8 @@ spec:
         metadata:
           annotations:
             linkerd.io/inject: enabled
-            # 3306: prod still on MySQL via the in-cluster cloudsql-proxy (until #570).
             # 3307: cloud-sql-proxy's TLS connection to Cloud SQL. 127.0.0.1:5432 is loopback.
-            config.linkerd.io/skip-outbound-ports: "3306,3307"
+            config.linkerd.io/skip-outbound-ports: "3307"
             # Start linkerd-proxy before cloud-sql-proxy so the proxy's Admin API and
             # metadata-server calls aren't caught by iptables with no proxy listening.
             config.alpha.linkerd.io/proxy-enable-native-sidecar: "true"

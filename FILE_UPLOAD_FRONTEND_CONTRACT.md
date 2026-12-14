@@ -240,7 +240,7 @@ The server generates a 32-byte AES-256 key during `InitiateUpload` (`file_servic
 The key is stored in the upload session only for the duration of the active upload, so each incoming chunk can be encrypted server-side. When the final chunk completes the upload, `CompleteSession` is called and the stored key is immediately cleared:
 
 - **Memory adapter** (`memory/upload_state.go:91`): `session.EncryptionKey = nil`
-- **Database service (SQL)** (`storage/adapters/secondary/postgres/upload_session.go`, `storage/adapters/secondary/mysql/upload_session.go`): on completion, `UPDATE file_upload_sessions SET status = ..., encryption_key = NULL WHERE session_id = ...`
+- **Database service (SQL)** (`storage/adapters/secondary/postgres/upload_session.go`): on completion, `UPDATE file_upload_sessions SET status = ..., encryption_key = NULL WHERE session_id = ...`
 
 After completion the server holds **no copy of the key**. The download endpoint relies entirely on the key the client supplies via `X-File-Key`. If the client loses the key, the file cannot be decrypted.
 
@@ -312,7 +312,7 @@ Verify in staging that `encodedKey` never appears in:
 - **Application structured logs (slog)**: grep log output for any substring of `encodedKey` during a full upload + download cycle.
 - **Browser network inspector URL**: the `GET /api/v1/files/:fileID` request URL must contain no `key=` parameter.
 - **Referer headers**: navigate away from the download page; confirm `Referer` on the next request omits the key (fragments are excluded from `Referer` by spec — verify empirically).
-- **Server state after completion**: query the session table after `done: true`; `encryption_key` must be NULL (Postgres/MySQL) or nil (memory). The server must not be able to reconstruct the key from state.
+- **Server state after completion**: query the session table after `done: true`; `encryption_key` must be NULL (Postgres) or nil (memory). The server must not be able to reconstruct the key from state.
 
 ---
 
@@ -330,7 +330,7 @@ Verify in staging that `encodedKey` never appears in:
 
 ### Session Persistence
 
-**Durable — database service over gRPC** (`forms.go:162` `buildUploadStateAdapter` → `storageClient.NewUploadStateAdapter()`): when a database-service StorageClient is configured, upload-session state is persisted via the database service over gRPC (`storage` domain: `adapters/primary/grpc/upload_session.go` server, `adapters/secondary/postgres/upload_session.go` and `adapters/secondary/mysql/upload_session.go` SQL adapters). Durable across web-service restarts and visible to all replicas. Lookup by either `session_id` OR `file_id`. The `encryption_key` is stored only while the session is active and is cleared (set to `NULL`) on completion — after completion the server holds no copy of the key, and download relies solely on the client-supplied `X-File-Key`. The web service holds NO direct database connection; all DB access is centralized in the database service.
+**Durable — database service over gRPC** (`forms.go:162` `buildUploadStateAdapter` → `storageClient.NewUploadStateAdapter()`): when a database-service StorageClient is configured, upload-session state is persisted via the database service over gRPC (`storage` domain: `adapters/primary/grpc/upload_session.go` server, `adapters/secondary/postgres/upload_session.go` SQL adapter). Durable across web-service restarts and visible to all replicas. Lookup by either `session_id` OR `file_id`. The `encryption_key` is stored only while the session is active and is cleared (set to `NULL`) on completion — after completion the server holds no copy of the key, and download relies solely on the client-supplied `X-File-Key`. The web service holds NO direct database connection; all DB access is centralized in the database service.
 
 **Fallback — in-memory** (`MemoryUploadStateAdapter`, `forms.go:164`): used when no StorageClient is configured. Single-replica; in-progress sessions lost on pod restart (completed files already assembled in object storage are unaffected). The in-memory adapter mirrors the same key-cleared-on-completion semantics.
 
@@ -405,7 +405,7 @@ Client                                      Server
 
 4. **`X-File-Key` is pre-authorized for CORS.** Cross-origin `fetch()` with this header works without preflight issues. (`web/server.go:132`)
 
-5. **Key is cleared on completion — client is the only holder after upload finishes.** If the client loses `encodedKey`, the file cannot be decrypted. (`memory/upload_state.go`, and the database-service SQL paths `storage/adapters/secondary/postgres/upload_session.go` and `storage/adapters/secondary/mysql/upload_session.go`)
+5. **Key is cleared on completion — client is the only holder after upload finishes.** If the client loses `encodedKey`, the file cannot be decrypted. (`memory/upload_state.go`, and the database-service SQL path `storage/adapters/secondary/postgres/upload_session.go`)
 
 6. **`chunkIndex` is one-based.** First chunk is `1`. Sending `0` returns 400.
 

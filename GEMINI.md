@@ -23,7 +23,7 @@ internal/domains/{domain}/
 │   └── contracts/    # Shared types to prevent import cycles
 └── adapters/
     ├── primary/      # Inbound implementations (API handlers, gRPC servers)
-    └── secondary/    # Outbound implementations (MySQL, RabbitMQ, SMTP)
+    └── secondary/    # Outbound implementations (Postgres, RabbitMQ, SMTP)
 ```
 
 **Key Domains:**
@@ -37,7 +37,7 @@ internal/domains/{domain}/
 - **Python**: Slackbot using Flask, Slack Bolt, SQLAlchemy
 - **Protocol Buffers**: Service definitions in `protos/` generate Go and Python clients
 - **RabbitMQ**: Message queue for email notifications
-- **MySQL/MariaDB**: Primary database for encrypted content and OAuth tokens
+- **PostgreSQL** (Cloud SQL, reached through a cloud-sql-proxy sidecar): Primary database for encrypted content and OAuth tokens
 - **Kubernetes**: Container orchestration with manifests in `k8s/`
 
 ### Communication Flow

@@ -25,7 +25,7 @@ Key source files:
 - `app/internal/domains/message/domain/file_service.go` — upload, two-pass verify-then-stream download, abort, and expired-session cleanup orchestration
 - `app/internal/domains/message/adapters/secondary/s3/object_storage.go` — S3 multipart upload and ETag-pinned `GetObject` adapter
 - `app/internal/domains/message/adapters/secondary/grpc_clients/upload_state.go` — gRPC-backed durable upload-session adapter (`UploadStateGRPCAdapter`), wired by `buildUploadStateAdapter` in `app/cmd/web/forms.go` (with `app/internal/domains/message/adapters/secondary/memory/upload_state.go` retained only as a fallback when no storage client is configured)
-- `app/internal/domains/storage/adapters/primary/grpc/upload_session.go`, `app/internal/domains/storage/adapters/secondary/postgres/upload_session.go`, `app/internal/domains/storage/adapters/secondary/mysql/upload_session.go` — database-service persistence in the `file_upload_sessions` table
+- `app/internal/domains/storage/adapters/primary/grpc/upload_session.go`, `app/internal/domains/storage/adapters/secondary/postgres/upload_session.go` — database-service persistence in the `file_upload_sessions` table
 - `app/internal/domains/message/adapters/primary/api/file_handlers.go` — REST endpoints under `/api/v1/files`
 - `app/templates/home.html`, `app/templates/decryption.html`, `app/templates/file-download.html`, `app/templates/assets/js/file-upload.js` — browser upload/download and URL-fragment key handling
 
@@ -252,14 +252,13 @@ Rapid property tests in
 
 1. **During upload:** `FileService.InitiateUpload` calls `GenerateKey(32)` and
    stores the 32-byte key in the `file_upload_sessions.encryption_key` database
-   column (Postgres or MySQL via the database gRPC service) while the session
+   column (Postgres, via the database gRPC service) while the session
    has `status = 'active'` and a 24-hour TTL (`fileUploadSessionTTL`). The API
    handler returns it once in the `201` response as `encodedKey` (base64url).
 2. **When it is removed:**
    - **On upload completion:** Once all chunks `1..totalChunks` are uploaded and
      the multipart upload is finalized, `CompleteSession` /
-     `CompleteUploadSession` (`postgres/upload_session.go`,
-     `mysql/upload_session.go`) sets `status = 'complete'` and
+     `CompleteUploadSession` (`postgres/upload_session.go`) sets `status = 'complete'` and
      `encryption_key = NULL`.
    - **On explicit abort:** `FileService.AbortUpload` aborts the S3 multipart
      upload and calls `DeleteSession` to remove the session row.
@@ -309,7 +308,7 @@ surrounding secrecy and operational model worth tracking:
 2. **Key is persisted in the database while an upload is active.** While an
    upload session is `active` (up to the 24h `fileUploadSessionTTL` if
    abandoned before the hourly `RunSessionCleanup` sweep),
-   `file_upload_sessions.encryption_key` stores the 32-byte key in Postgres/MySQL
+   `file_upload_sessions.encryption_key` stores the 32-byte key in Postgres
    and passes it over gRPC between the web and database services. On completion
    (`CompleteSession`), `encryption_key` is set to `NULL` and only the share
    link retains the key.

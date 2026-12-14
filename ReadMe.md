@@ -109,7 +109,7 @@ Password Exchange uses a **microservices architecture** with **hexagonal (ports 
 - **Python**: Slackbot using Flask, Slack Bolt, SQLAlchemy
 - **Protocol Buffers**: Service definitions generate Go and Python clients
 - **RabbitMQ**: Message queue for email notifications
-- **MySQL/MariaDB**: Primary database for encrypted content and OAuth tokens
+- **PostgreSQL** (Cloud SQL, reached through a cloud-sql-proxy sidecar): Primary database for encrypted content and OAuth tokens
 - **S3-compatible object storage**: Encrypted file attachments (AWS S3, MinIO, etc.)
 - **Kubernetes**: Container orchestration
 
@@ -288,7 +288,9 @@ Currently we only support Kubernetes. If you don't have a Kubernetes cluster, yo
 
 ### Deployment Steps
 1. **Database Setup**
-   - The database service handles schema initialization and migrations automatically on startup if `automigrate: true` is set in your configuration.
+   - Password Exchange stores messages and the slackbot's OAuth tokens in PostgreSQL. In production this is Cloud SQL (Postgres 18); the databases, users and the proxy's service account are managed in [`deploy/terraform`](deploy/terraform/README.md).
+   - The `database` Deployment, the reminder CronJob and the slackbot reach Cloud SQL through a `cloud-sql-proxy` native sidecar that listens on `127.0.0.1:5432` and authenticates with Workload Identity (KSA `password-exchange`). Point `dbhost` at `127.0.0.1` and `dbport` at `5432`, and set `dbuser`, `dbpass` and `dbname`. The per-phase Secret `password-exchange-db-<phase>` supplies these as `PASSWORDEXCHANGE_DB*` variables.
+   - The Postgres migrations are embedded in the binary. With `automigrate: true` (`PASSWORDEXCHANGE_AUTOMIGRATE=true`) the database service applies pending migrations on startup.
    - For manual setup, use the migration commands: `./app database migrate up --config=config.yaml`
 
 2. **Configuration**
