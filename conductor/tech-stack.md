@@ -17,7 +17,7 @@ This document defines the technology stack and architectural patterns for Passwo
 - **Prometheus**: For metrics and monitoring.
 
 ## Data Storage & Messaging
-- **MySQL/MariaDB**: Primary database for storing encrypted content and metadata.
+- **PostgreSQL**: Primary database for storing encrypted content, metadata and Slack OAuth tokens (Cloud SQL in production).
 - **SQLAlchemy**: Python ORM for database access in the Slackbot.
 - **RabbitMQ**: Message queue for handling asynchronous notifications and background tasks.
 

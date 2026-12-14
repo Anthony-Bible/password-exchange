@@ -4,10 +4,9 @@ This document provides instructions for building the Password Exchange project w
 
 ## Prerequisites
 
-- Go 1.21 or later
+- Go 1.25 or later
 - Docker
 - Python 3.11 (for slackbot)
-- libmariadb-dev (for database connectivity)
 
 ## Building the Go Application
 
