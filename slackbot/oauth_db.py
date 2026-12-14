@@ -1,13 +1,15 @@
 """Engine construction for the Slack OAuth installation/state stores.
 
-The backing database is selected by PASSWORDEXCHANGE_DBDRIVER ("mysql", the
-default, or "postgres"); credentials come from the OAUTHDB_* variables. Pool size is capped by
+The backing database is Postgres (via psycopg 3). PASSWORDEXCHANGE_DBDRIVER may
+be unset or "postgres"; any other value is rejected with a ValueError.
+PASSWORDEXCHANGE_DBHOST and PASSWORDEXCHANGE_DBPORT (default 5432) locate the
+server, and credentials come from the OAUTHDB_* variables. Pool size is capped by
 OAUTHDB_POOL_SIZE (default 1) and OAUTHDB_MAX_OVERFLOW (default 0).
 """
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL, Engine
 
-DEFAULT_DRIVER = "mysql"
+DEFAULT_DRIVER = "postgres"
 DEFAULT_POSTGRES_PORT = 5432
 # The Postgres instance is shared with sre-bible and has ~19 usable
 # connections in total (#568), so each pod holds one unless overridden.
@@ -31,15 +33,6 @@ def _postgres_url(env, **credentials) -> URL:
     )
 
 
-def _mysql_url(env, **credentials) -> URL:
-    # Existing deployments may configure PASSWORDEXCHANGE_DBHOST as "host:port".
-    host, port = env.get("PASSWORDEXCHANGE_DBHOST"), None
-    if host and ":" in host:
-        host, raw_port = host.rsplit(":", 1)
-        port = _port(raw_port, "PASSWORDEXCHANGE_DBHOST")
-    return URL.create("mysql+mysqldb", host=host, port=port, **credentials)
-
-
 def _int_env(env, variable, default, minimum) -> int:
     raw = env.get(variable)
     if raw is None or raw == "":
@@ -53,7 +46,7 @@ def _int_env(env, variable, default, minimum) -> int:
     return value
 
 
-_URL_BUILDERS = {"postgres": _postgres_url, "mysql": _mysql_url}
+_URL_BUILDERS = {"postgres": _postgres_url}
 
 
 def build_url(env) -> URL:
@@ -62,7 +55,7 @@ def build_url(env) -> URL:
         builder = _URL_BUILDERS[driver]
     except KeyError:
         raise ValueError(
-            "unsupported PASSWORDEXCHANGE_DBDRIVER %r (expected 'postgres' or 'mysql')" % driver
+            "unsupported PASSWORDEXCHANGE_DBDRIVER %r (expected 'postgres' or unset)" % driver
         ) from None
     return builder(
         env,

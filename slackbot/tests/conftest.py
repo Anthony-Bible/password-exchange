@@ -9,8 +9,7 @@ same as the Go harness in app/internal/integration/dbtest/postgres.go:
     export TESTCONTAINERS_RYUK_DISABLED=true
     pytest slackbot/tests
 
-Images can be overridden with PASSWORDEXCHANGE_TEST_PG_IMAGE and
-PASSWORDEXCHANGE_TEST_MYSQL_IMAGE.
+The Postgres image can be overridden with PASSWORDEXCHANGE_TEST_PG_IMAGE.
 """
 import os
 import sys
@@ -36,9 +35,6 @@ if str(SLACKBOT_DIR) not in sys.path:
 PG_IMAGE = os.environ.get(
     "PASSWORDEXCHANGE_TEST_PG_IMAGE", "mirror.gcr.io/library/postgres:18-alpine"
 )
-MYSQL_IMAGE = os.environ.get(
-    "PASSWORDEXCHANGE_TEST_MYSQL_IMAGE", "mirror.gcr.io/library/mysql:8.0"
-)
 
 DB_USER = "oauth"
 DB_PASSWORD = "p@ss:w/rd?#%"  # deliberately URL-hostile
@@ -46,7 +42,8 @@ DB_NAME = "oauthdb"
 
 
 def _ip(host: str) -> str:
-    # MySQLdb treats "localhost" as a unix socket and ignores the port.
+    # Pin IPv4: "localhost" can resolve to ::1 while the container runtime
+    # publishes the port on IPv4 only.
     return "127.0.0.1" if host == "localhost" else host
 
 
@@ -65,25 +62,6 @@ def postgres_env():
             "OAUTHDB_NAME": DB_NAME,
             "PASSWORDEXCHANGE_DBHOST": _ip(pg.get_container_host_ip()),
             "PASSWORDEXCHANGE_DBPORT": str(pg.get_exposed_port(5432)),
-        }
-
-
-@pytest.fixture(scope="session")
-def mysql_env():
-    """Env mapping for a throwaway MySQL 8.0. Host is given as host:port, the
-    way existing deployments may configure PASSWORDEXCHANGE_DBHOST."""
-    from testcontainers.mysql import MySqlContainer
-
-    with MySqlContainer(
-        MYSQL_IMAGE, username=DB_USER, password=DB_PASSWORD, dbname=DB_NAME
-    ) as my:
-        host = _ip(my.get_container_host_ip())
-        yield {
-            "PASSWORDEXCHANGE_DBDRIVER": "mysql",
-            "OAUTHDB_USER": DB_USER,
-            "OAUTHDB_PASSWORD": DB_PASSWORD,
-            "OAUTHDB_NAME": DB_NAME,
-            "PASSWORDEXCHANGE_DBHOST": f"{host}:{my.get_exposed_port(3306)}",
         }
 
 
