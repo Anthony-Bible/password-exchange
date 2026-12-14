@@ -1,20 +1,21 @@
 //go:build integration
 
-// Postgres twin of reminder_flow_integration_test.go: the complete reminder
+// Package reminder_test is an end-to-end test of the complete reminder
 // pipeline (ReminderService -> notification storage adapter -> StorageService
-// -> PostgresAdapter -> Postgres 18). Full duplication of the MySQL file is
-// intentional; #570 deletes the MySQL side.
+// -> PostgresAdapter -> Postgres 18), wired exactly as cmd/reminder wires it.
 package reminder_test
 
 import (
 	"context"
 	"database/sql"
+	"sync"
 	"testing"
 	"time"
 
 	sharedConfig "github.com/Anthony-Bible/password-exchange/app/internal/domains/notification/adapters/secondary/shared"
 	notificationStorage "github.com/Anthony-Bible/password-exchange/app/internal/domains/notification/adapters/secondary/storage"
 	notificationDomain "github.com/Anthony-Bible/password-exchange/app/internal/domains/notification/domain"
+	notificationContracts "github.com/Anthony-Bible/password-exchange/app/internal/domains/notification/ports/contracts"
 	"github.com/Anthony-Bible/password-exchange/app/internal/domains/storage/adapters/secondary/postgres"
 	storageDomain "github.com/Anthony-Bible/password-exchange/app/internal/domains/storage/domain"
 	storageContracts "github.com/Anthony-Bible/password-exchange/app/internal/domains/storage/ports/contracts"
@@ -25,6 +26,30 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// capturingPublisher records the notifications the reminder service publishes,
+// standing in for the RabbitMQ publisher used in production.
+type capturingPublisher struct {
+	mu       sync.Mutex
+	captured []notificationContracts.NotificationRequest
+}
+
+func (p *capturingPublisher) PublishNotification(_ context.Context, req notificationContracts.NotificationRequest) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.captured = append(p.captured, req)
+	return nil
+}
+
+func (p *capturingPublisher) recipients() map[string]bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := map[string]bool{}
+	for _, r := range p.captured {
+		out[r.To] = true
+	}
+	return out
+}
 
 func newPostgresPipeline(t *testing.T, dbCfg storageContracts.DatabaseConfig) (*notificationDomain.ReminderService, *capturingPublisher) {
 	t.Helper()

@@ -10,8 +10,8 @@ import (
 )
 
 // Postgres rejects NUL bytes (22021) and invalid UTF-8, and rejects strings
-// that exceed a column's varchar limit (22001), where MariaDB used to
-// truncate silently. Binding decision (epic #562, open question 4): such
+// that exceed a column's varchar limit (22001) instead of truncating them.
+// Binding decision (epic #562, open question 4): such
 // input is rejected at the API layer, before it can reach the database.
 
 func okRequest() *models.MessageSubmissionRequest {

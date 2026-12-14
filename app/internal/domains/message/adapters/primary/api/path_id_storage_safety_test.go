@@ -16,8 +16,9 @@ import (
 
 // Binding decision (epic #562): input Postgres would reject (NUL, invalid
 // UTF-8) is refused at the API layer, never forwarded to the service/DB. This
-// includes IDs taken from URL path params, which Gin percent-decodes. On
-// MySQL these requests were a 404; on Postgres they would surface as 5xx.
+// includes IDs taken from URL path params, which Gin percent-decodes.
+// Unguarded, Postgres would reject them and the request would surface as a
+// 5xx instead of a 404.
 
 // badPathIDs are percent-encoded so they survive URL construction and are
 // decoded into NUL / invalid UTF-8 by the server before reaching handlers.

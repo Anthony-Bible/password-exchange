@@ -103,7 +103,7 @@ func (r *inMemoryStorageRepo) DeleteExpiredUploadSessions(_ context.Context, asO
 
 // startTestGRPCServer spins up a real gRPC server on a random port and
 // returns the address plus a cleanup function. It is wired with an
-// inMemoryStorageRepo so no MySQL is required.
+// inMemoryStorageRepo so no database is required.
 func startTestGRPCServer(t *testing.T) (string, *inMemoryStorageRepo) {
 	t.Helper()
 	repo := newInMemoryStorageRepo()

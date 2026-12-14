@@ -46,7 +46,7 @@ type DbServiceClient interface {
 	GetReminderHistory(ctx context.Context, in *GetReminderHistoryRequest, opts ...grpc.CallOption) (*GetReminderHistoryResponse, error)
 	// Upload-session RPCs — the database service owns the file_upload_sessions
 	// table and all SQL for it.  The web service must call these instead of
-	// reaching MySQL directly.
+	// querying the database directly.
 	CreateUploadSession(ctx context.Context, in *CreateUploadSessionRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	GetUploadSession(ctx context.Context, in *GetUploadSessionRequest, opts ...grpc.CallOption) (*GetUploadSessionResponse, error)
 	AddCompletedPart(ctx context.Context, in *AddCompletedPartRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
@@ -195,7 +195,7 @@ type DbServiceServer interface {
 	GetReminderHistory(context.Context, *GetReminderHistoryRequest) (*GetReminderHistoryResponse, error)
 	// Upload-session RPCs — the database service owns the file_upload_sessions
 	// table and all SQL for it.  The web service must call these instead of
-	// reaching MySQL directly.
+	// querying the database directly.
 	CreateUploadSession(context.Context, *CreateUploadSessionRequest) (*emptypb.Empty, error)
 	GetUploadSession(context.Context, *GetUploadSessionRequest) (*GetUploadSessionResponse, error)
 	AddCompletedPart(context.Context, *AddCompletedPartRequest) (*emptypb.Empty, error)

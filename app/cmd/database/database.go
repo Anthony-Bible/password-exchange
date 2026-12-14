@@ -20,9 +20,6 @@ import (
 	"github.com/spf13/viper"
 )
 
-// migrationsDir is the on-disk directory for MySQL migrations (Postgres uses embedded ones).
-const migrationsDir = "migrations"
-
 var (
 	migrator Migrator
 	cfg      Config
@@ -152,22 +149,18 @@ var migrateForceCmd = &cobra.Command{
 
 func initConfigAndMigrator() error {
 	bindenvs(cfg)
-	viper.SetDefault("dbdriver", "mysql")
+	viper.SetDefault("dbdriver", string(migrations.DialectPostgres))
 	viper.SetDefault("dbmaxopenconns", config.DefaultDBMaxOpenConns)
 	if err := viper.Unmarshal(&cfg.PassConfig); err != nil {
 		return fmt.Errorf("failed to unmarshal config: %w", err)
 	}
 
-	driver := migrations.Dialect(cfg.PassConfig.DbDriver)
-	if driver == "" {
-		driver = migrations.DialectMySQL
-	}
-	db, err := openDatabase(driver, cfg.PassConfig)
+	db, err := openDatabase(cfg.PassConfig)
 	if err != nil {
 		return err
 	}
 
-	m, err := NewMigrator(db, driver, migrationsDir)
+	m, err := NewMigrator(db)
 	if err != nil {
 		return fmt.Errorf("error initializing migrator: %w", err)
 	}
@@ -175,22 +168,16 @@ func initConfigAndMigrator() error {
 	return nil
 }
 
-// openDatabase opens a connection for the given dialect using the configured credentials.
-func openDatabase(driver migrations.Dialect, c config.PassConfig) (*sql.DB, error) {
-	var (
-		db  *sql.DB
-		err error
-	)
-	switch driver {
-	case migrations.DialectMySQL:
-		connString := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?parseTime=true&multiStatements=true",
-			c.DbUser, c.DbPass, c.DbHost, c.DbPort, c.DbName)
-		db, err = sql.Open("mysql", connString)
-	case migrations.DialectPostgres:
-		db, err = sql.Open("pgx", dsn.PostgresURL(c.DbHost, c.DbPort, c.DbUser, c.DbPass, c.DbName))
+// openDatabase opens a Postgres connection using the configured credentials.
+// PASSWORDEXCHANGE_DBDRIVER is kept for compatibility with existing Secrets:
+// empty or "postgres" is accepted, anything else is rejected.
+func openDatabase(c config.PassConfig) (*sql.DB, error) {
+	switch migrations.Dialect(c.DbDriver) {
+	case "", migrations.DialectPostgres:
 	default:
-		return nil, fmt.Errorf("unsupported PASSWORDEXCHANGE_DBDRIVER %q (expected \"mysql\" or \"postgres\")", driver)
+		return nil, fmt.Errorf("unsupported PASSWORDEXCHANGE_DBDRIVER %q (expected \"postgres\")", c.DbDriver)
 	}
+	db, err := sql.Open("pgx", dsn.PostgresURL(c.DbHost, c.DbPort, c.DbUser, c.DbPass, c.DbName))
 	if err != nil {
 		return nil, fmt.Errorf("error opening database: %w", err)
 	}
