@@ -13,6 +13,12 @@ slackbot/.venv/*
 .bazelrc
 .idea/
 app/app
+# stray local build outputs (removed from git in #570)
+app/test-app
+app/final-test-app
+app/final-swagger-test
+app/swagger-test-app
+app/swagger-integration-test
 combined.yaml
 
 # Terraform

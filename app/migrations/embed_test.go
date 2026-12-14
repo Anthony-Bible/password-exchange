@@ -3,9 +3,6 @@ package migrations_test
 import (
 	"io/fs"
 	"os"
-	"regexp"
-	"sort"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -43,25 +40,6 @@ func TestPostgresFS_IsConsumableByIofsAtPostgresSubdir(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestPostgresBaseline_VersionMatchesLatestMySQLMigration(t *testing.T) {
-	re := regexp.MustCompile(`^(\d+)_.*\.up\.sql$`)
-	entries, err := os.ReadDir(".")
-	require.NoError(t, err)
-
-	var versions []int
-	for _, e := range entries {
-		if m := re.FindStringSubmatch(e.Name()); m != nil && !e.IsDir() {
-			v, convErr := strconv.Atoi(m[1])
-			require.NoError(t, convErr)
-			versions = append(versions, v)
-		}
-	}
-	require.NotEmpty(t, versions, "expected the MySQL migrations to remain in app/migrations")
-	sort.Ints(versions)
-	assert.Equal(t, baselineVersion, versions[len(versions)-1],
-		"the Postgres baseline must sit at the latest MySQL migration version")
-}
-
 func TestPostgresDownMigration_DropsAllTablesAndWarnsDestructive(t *testing.T) {
 	b, err := fs.ReadFile(migrations.PostgresFS, "postgres/20260311000007_baseline.down.sql")
 	require.NoError(t, err)
@@ -74,12 +52,14 @@ func TestPostgresDownMigration_DropsAllTablesAndWarnsDestructive(t *testing.T) {
 	assert.Contains(t, strings.ToUpper(body), "DROP TABLE IF EXISTS")
 }
 
-func TestPostgresMigrationsDoNotLeakIntoMySQLSource(t *testing.T) {
-	// golang-migrate's file source skips subdirectories; make sure the
-	// Postgres files live only under postgres/ and not beside the MySQL ones.
+// Only postgres/ is embedded, so a .sql file at the top level would never be
+// applied. The MySQL set that used to live here was removed in #570.
+func TestNoMigrationFilesOutsidePostgresDir(t *testing.T) {
 	entries, err := os.ReadDir(".")
 	require.NoError(t, err)
 	for _, e := range entries {
-		assert.NotContains(t, e.Name(), "baseline", "baseline must live in migrations/postgres/")
+		if !e.IsDir() {
+			assert.False(t, strings.HasSuffix(e.Name(), ".sql"), "%s must live in migrations/postgres/", e.Name())
+		}
 	}
 }

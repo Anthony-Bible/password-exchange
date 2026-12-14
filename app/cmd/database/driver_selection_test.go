@@ -33,7 +33,7 @@ func TestBinary_UnknownDBDriverExitsNonZeroNamingTheVariable(t *testing.T) {
 func TestDBMaxOpenConns_DefaultsToTwo(t *testing.T) {
 	resetConfig(t)
 	viper.Set("dbhost", "127.0.0.1")
-	viper.Set("dbport", 3306)
+	viper.Set("dbport", 5432)
 
 	require.NoError(t, initConfigAndMigrator())
 
@@ -44,7 +44,7 @@ func TestDBMaxOpenConns_ReadFromEnvironment(t *testing.T) {
 	resetConfig(t)
 	t.Setenv("PASSWORDEXCHANGE_DBMAXOPENCONNS", "3")
 	t.Setenv("PASSWORDEXCHANGE_DBHOST", "127.0.0.1")
-	t.Setenv("PASSWORDEXCHANGE_DBPORT", "3306")
+	t.Setenv("PASSWORDEXCHANGE_DBPORT", "5432")
 
 	require.NoError(t, initConfigAndMigrator())
 

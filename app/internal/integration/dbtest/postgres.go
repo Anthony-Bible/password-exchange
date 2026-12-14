@@ -1,6 +1,6 @@
 //go:build integration
 
-// Postgres harness for integration tests, mirroring StartMySQL.
+// Postgres harness for integration tests.
 //
 // Running locally under podman (instead of Docker) needs testcontainers pointed
 // at the podman socket and the Ryuk reaper disabled:
@@ -58,7 +58,10 @@ func testPGImage() string {
 func StartPostgres(t *testing.T, migrationsFS fs.FS) (*sql.DB, contracts.DatabaseConfig) {
 	t.Helper()
 
-	// See StartMySQL: avoid pulling the Ryuk image unless the caller opted in.
+	// Disable the Ryuk reaper so testcontainers doesn't pull an extra image
+	// from docker.io (and hit its pull rate limit). Container teardown is
+	// handled explicitly via t.Cleanup. Skip if the caller has already
+	// configured Ryuk behavior.
 	if _, ok := os.LookupEnv("TESTCONTAINERS_RYUK_DISABLED"); !ok {
 		t.Setenv("TESTCONTAINERS_RYUK_DISABLED", "true")
 	}

@@ -107,10 +107,10 @@ PASSWORDEXCHANGE_REMINDER_INTERVAL: Hours between reminders (1-720, default: 24)
 		}
 
 		// Initialize storage adapter with database connection
-		// Uses MySQL adapter as the concrete implementation of the storage port
+		// The factory returns the Postgres adapter as the concrete storage port
 		dbConfig := storageFactory.DatabaseConfigFromPass(cfg.PassConfig)
 
-		// Wire the storage domain's port adapters so the MySQL adapter can
+		// Wire the storage domain's port adapters so the storage adapter can
 		// receive them and we never reach for the shared logging/validation
 		// globals from inside the domain.
 		storageLogger := logging.NewLogger()

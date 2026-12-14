@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Anthony-Bible/password-exchange/app/internal/domains/storage/adapters/secondary/mysql"
 	"github.com/Anthony-Bible/password-exchange/app/internal/domains/storage/adapters/secondary/postgres"
 	"github.com/Anthony-Bible/password-exchange/app/internal/domains/storage/ports/contracts"
 	"github.com/Anthony-Bible/password-exchange/app/internal/shared/config"
@@ -23,27 +22,26 @@ type noopValidator struct{}
 func (noopValidator) ValidateEmail(string) error              { return nil }
 func (noopValidator) SanitizeEmailForLogging(s string) string { return s }
 
-func TestNewMessageRepository_UnsetOrEmptyDriverDefaultsToMySQL(t *testing.T) {
-	for _, driver := range []string{"", "mysql"} {
-		repo, err := NewMessageRepository(driver, contracts.DatabaseConfig{Host: "h:3306"}, logtest.NewNoop(), noopValidator{})
+func TestNewMessageRepository_EmptyOrPostgresDriverBuildsPostgresAdapter(t *testing.T) {
+	for _, driver := range []string{"", "postgres"} {
+		repo, err := NewMessageRepository(driver, contracts.DatabaseConfig{Host: "h", Port: 5432}, logtest.NewNoop(), noopValidator{})
 		require.NoError(t, err, "driver %q", driver)
-		assert.IsType(t, mysqlType(), repo, "driver %q", driver)
+		assert.IsType(t, &postgres.PostgresAdapter{}, repo, "driver %q", driver)
 	}
 }
 
-func TestNewMessageRepository_PostgresDriverBuildsPostgresAdapter(t *testing.T) {
-	repo, err := NewMessageRepository("postgres", contracts.DatabaseConfig{Host: "h", Port: 5432}, logtest.NewNoop(), noopValidator{})
-	require.NoError(t, err)
-	assert.IsType(t, &postgres.PostgresAdapter{}, repo)
-}
+// MySQL support was removed in #570: the old value must fail loudly at
+// startup instead of silently connecting to Postgres.
+func TestNewMessageRepository_AnyOtherDriverFailsNamingTheVariableAndValue(t *testing.T) {
+	for _, driver := range []string{"mysql", "oracle", "Postgres", " postgres"} {
+		repo, err := NewMessageRepository(driver, contracts.DatabaseConfig{}, logtest.NewNoop(), noopValidator{})
 
-func TestNewMessageRepository_UnknownDriverFailsNamingTheVariableAndValue(t *testing.T) {
-	repo, err := NewMessageRepository("oracle", contracts.DatabaseConfig{}, logtest.NewNoop(), noopValidator{})
-
-	require.Error(t, err)
-	assert.Nil(t, repo)
-	assert.Contains(t, err.Error(), "PASSWORDEXCHANGE_DBDRIVER")
-	assert.Contains(t, err.Error(), "oracle")
+		require.Error(t, err, "driver %q", driver)
+		assert.Nil(t, repo, "driver %q", driver)
+		assert.Contains(t, err.Error(), "PASSWORDEXCHANGE_DBDRIVER")
+		assert.Contains(t, err.Error(), driver)
+		assert.Contains(t, err.Error(), `expected "postgres"`)
+	}
 }
 
 // DatabaseConfigFromPass must carry DbPort through so the Postgres adapter
@@ -85,12 +83,4 @@ func TestDatabaseConfigFromPass_CopiesConnectionSettings(t *testing.T) {
 	got := DatabaseConfigFromPass(pc)
 
 	assert.Equal(t, contracts.DatabaseConfig{Host: "db.internal", Port: 6543, User: "app", Password: "s3cret", Name: "pe", MaxOpenConns: 7}, got)
-}
-
-func mysqlType() any { return mysqlAdapterPtr() }
-
-// mysqlAdapterPtr returns a typed nil of the concrete MySQL adapter via the
-// constructor's dynamic type, without depending on its unexported fields.
-func mysqlAdapterPtr() any {
-	return mysql.NewMySQLAdapter(contracts.DatabaseConfig{}, logtest.NewNoop(), noopValidator{})
 }

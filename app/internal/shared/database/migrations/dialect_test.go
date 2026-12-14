@@ -14,16 +14,19 @@ func TestNewMigrator_RejectsUnknownDialect(t *testing.T) {
 	_, db := setupTestDB(t)
 	defer db.Close()
 
-	_, err := NewMigrator(db, Dialect("oracle"), t.TempDir())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "oracle")
+	// "mysql" was a supported dialect until #570.
+	for _, d := range []Dialect{"oracle", "mysql"} {
+		_, err := NewMigrator(db, d, t.TempDir())
+		require.Error(t, err, string(d))
+		assert.Contains(t, err.Error(), string(d))
+	}
 }
 
 func TestNewMigrator_AcceptsAllSupportedDialects(t *testing.T) {
 	_, db := setupTestDB(t)
 	defer db.Close()
 
-	for _, d := range []Dialect{DialectMySQL, DialectPostgres, DialectSQLite3} {
+	for _, d := range []Dialect{DialectPostgres, DialectSQLite3} {
 		m, err := NewMigrator(db, d, t.TempDir())
 		require.NoError(t, err, string(d))
 		assert.NotNil(t, m)
@@ -32,7 +35,6 @@ func TestNewMigrator_AcceptsAllSupportedDialects(t *testing.T) {
 
 func TestDialectConstants_UseConfigSpellings(t *testing.T) {
 	// These strings are what PASSWORDEXCHANGE_DBDRIVER carries.
-	assert.Equal(t, "mysql", string(DialectMySQL))
 	assert.Equal(t, "postgres", string(DialectPostgres))
 	assert.Equal(t, "sqlite3", string(DialectSQLite3))
 }

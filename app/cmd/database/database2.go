@@ -25,7 +25,7 @@ func (conf Config) startHexagonalServer() {
 	dbConfig := storageFactory.DatabaseConfigFromPass(conf.PassConfig)
 
 	// Wire up the secondary port adapters first so they can be passed into
-	// every adapter that depends on them (mysql, grpc).
+	// every adapter that depends on them (postgres, grpc).
 	storageLogger := logging.NewLogger()
 	storageValidator := validation.NewAdapter()
 

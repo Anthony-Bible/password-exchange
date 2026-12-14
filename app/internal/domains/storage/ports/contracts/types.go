@@ -49,8 +49,7 @@ type ReminderLogEntry struct {
 // DatabaseConfig contains the connection settings required to reach the
 // underlying relational database used by the storage domain.
 type DatabaseConfig struct {
-	// Host is the database host. The MySQL adapter expects "host:port" here and
-	// ignores Port; the Postgres adapter expects a bare host and reads Port.
+	// Host is the bare database host (no port); the port is read from Port.
 	Host string
 	// Port is the database TCP port, used by the Postgres adapter. Zero means
 	// the driver default.

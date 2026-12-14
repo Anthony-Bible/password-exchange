@@ -1,7 +1,6 @@
 package database
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -24,14 +23,24 @@ func resetConfig(t *testing.T) {
 	})
 }
 
-func TestDBDriver_DefaultsToMySQL(t *testing.T) {
+func TestDBDriver_DefaultsToPostgres(t *testing.T) {
 	resetConfig(t)
 	viper.Set("dbhost", "127.0.0.1")
-	viper.Set("dbport", 3306)
+	viper.Set("dbport", 5432)
 
 	require.NoError(t, initConfigAndMigrator())
 
-	assert.Equal(t, "mysql", cfg.PassConfig.DbDriver)
+	assert.Equal(t, "postgres", cfg.PassConfig.DbDriver)
+	assert.NotNil(t, migrator)
+}
+
+func TestDBDriver_ExplicitlyEmptyMeansPostgres(t *testing.T) {
+	resetConfig(t)
+	t.Setenv("PASSWORDEXCHANGE_DBDRIVER", "")
+	viper.Set("dbhost", "127.0.0.1")
+	viper.Set("dbport", 5432)
+
+	require.NoError(t, initConfigAndMigrator())
 	assert.NotNil(t, migrator)
 }
 
@@ -58,21 +67,28 @@ func TestDBDriver_PostgresInitSucceedsWithoutMigrationsDirOnDisk(t *testing.T) {
 	assert.NotNil(t, migrator)
 }
 
-func TestDBDriver_UnknownDriverIsRejected(t *testing.T) {
-	resetConfig(t)
-	viper.Set("dbdriver", "oracle")
+// MySQL support was removed in #570; "mysql" is now just an unknown driver.
+func TestDBDriver_NonPostgresDriverIsRejected(t *testing.T) {
+	for _, driver := range []string{"mysql", "oracle", "sqlite3"} {
+		t.Run(driver, func(t *testing.T) {
+			resetConfig(t)
+			viper.Set("dbdriver", driver)
 
-	err := initConfigAndMigrator()
+			err := initConfigAndMigrator()
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "oracle")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), driver)
+			assert.Contains(t, err.Error(), `expected "postgres"`)
+			assert.Nil(t, migrator)
+		})
+	}
 }
 
 func TestMigrateCreate_PostgresWritesUnderPostgresSubdir(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 
-	m, err := NewMigrator(nil, "postgres", "migrations")
+	m, err := NewMigrator(nil)
 	require.NoError(t, err)
 	require.NoError(t, m.Create("add_widget"))
 
@@ -85,22 +101,7 @@ func TestMigrateCreate_PostgresWritesUnderPostgresSubdir(t *testing.T) {
 
 	top, err := filepath.Glob(filepath.Join(dir, "migrations", "*_add_widget.*.sql"))
 	require.NoError(t, err)
-	assert.Empty(t, top, "postgres migrations must not pollute the MySQL directory")
-}
-
-func TestMigrateCreate_MySQLKeepsWritingToMigrationsDir(t *testing.T) {
-	dir := t.TempDir()
-	t.Chdir(dir)
-
-	m, err := NewMigrator(nil, "mysql", "migrations")
-	require.NoError(t, err)
-	require.NoError(t, m.Create("add_widget"))
-
-	ups, err := filepath.Glob(filepath.Join(dir, "migrations", "*_add_widget.up.sql"))
-	require.NoError(t, err)
-	assert.Len(t, ups, 1)
-	_, statErr := os.Stat(filepath.Join(dir, "migrations", "postgres"))
-	assert.True(t, os.IsNotExist(statErr))
+	assert.Empty(t, top, "new migrations must land where the embed picks them up")
 }
 
 // A failing automigrate must make the `database` process exit non-zero so
