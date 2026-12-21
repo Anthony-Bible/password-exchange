@@ -1,7 +1,7 @@
 # Pinned build environment for the Lean proofs. Built locally (podman) or on
 # beast (docker). The two builds share no image digest, so every input is pinned
 # instead: the base image by index digest and the Lean release tarball by sha256.
-FROM docker.io/library/debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+FROM docker.io/library/debian@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
 
 ARG LEAN_VERSION=4.36.0
 ARG LEAN_SHA256_amd64=2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb
