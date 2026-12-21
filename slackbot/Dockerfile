@@ -21,7 +21,6 @@ RUN apt-get update && apt-get install -y \
     liblzma-dev \
     lzma \
     ca-certificates \
-    libmariadb-dev \
     gcc
 
 # Add deadsnakes PPA and install Python 3.11
