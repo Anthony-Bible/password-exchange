@@ -14,7 +14,7 @@ import (
 // Binding decision (epic #562): storage-unsafe input (NUL, invalid UTF-8) is
 // rejected before reaching the service/DB. The web decrypt routes take the
 // message ID from a percent-decoded path param; on Postgres an unguarded ID
-// would become a 5xx, where MySQL returned the not-found page.
+// would become a 5xx instead of the not-found page.
 
 func TestDecryptRoutes_RejectStorageUnsafeMessageIDs(t *testing.T) {
 	gin.SetMode(gin.TestMode)

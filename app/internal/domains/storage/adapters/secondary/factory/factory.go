@@ -3,7 +3,6 @@ package factory
 import (
 	"fmt"
 
-	"github.com/Anthony-Bible/password-exchange/app/internal/domains/storage/adapters/secondary/mysql"
 	"github.com/Anthony-Bible/password-exchange/app/internal/domains/storage/adapters/secondary/postgres"
 	"github.com/Anthony-Bible/password-exchange/app/internal/domains/storage/ports/contracts"
 	"github.com/Anthony-Bible/password-exchange/app/internal/domains/storage/ports/secondary"
@@ -11,7 +10,8 @@ import (
 )
 
 // NewMessageRepository builds the storage adapter selected by driver
-// (PASSWORDEXCHANGE_DBDRIVER). An empty driver means mysql.
+// (PASSWORDEXCHANGE_DBDRIVER). Postgres is the only supported engine; an empty
+// driver means postgres and any other value is rejected.
 func NewMessageRepository(
 	driver string,
 	cfg contracts.DatabaseConfig,
@@ -19,12 +19,10 @@ func NewMessageRepository(
 	validator secondary.ValidationPort,
 ) (secondary.MessageRepository, error) {
 	switch driver {
-	case "", "mysql":
-		return mysql.NewMySQLAdapter(cfg, logger, validator), nil
-	case "postgres":
+	case "", "postgres":
 		return postgres.NewPostgresAdapter(cfg, logger, validator), nil
 	default:
-		return nil, fmt.Errorf("unsupported PASSWORDEXCHANGE_DBDRIVER %q (expected \"mysql\" or \"postgres\")", driver)
+		return nil, fmt.Errorf("unsupported PASSWORDEXCHANGE_DBDRIVER %q (expected \"postgres\")", driver)
 	}
 }
 

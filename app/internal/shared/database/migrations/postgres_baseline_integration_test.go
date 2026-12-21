@@ -121,7 +121,7 @@ func TestPostgresBaseline_ConcurrentUpBothSucceedWithSingleVersionRow(t *testing
 	assert.Equal(t, 1, rows)
 }
 
-// ---- schema parity (against the MySQL schema after migrations 0..7) ----
+// ---- schema shape (the columns the removed MySQL migrations 0..7 produced) ----
 
 type colExpect struct {
 	typeClass  string // information_schema.columns.data_type
@@ -173,7 +173,7 @@ var expectedColumns = map[string]map[string]colExpect{
 	},
 }
 
-func TestPostgresBaseline_SchemaMatchesMySQLParityExpectation(t *testing.T) {
+func TestPostgresBaseline_SchemaMatchesExpectedColumns(t *testing.T) {
 	db, _ := dbtest.StartPostgresBaseline(t)
 
 	for table, want := range expectedColumns {
@@ -252,7 +252,7 @@ func TestPostgresBaseline_DeletingMessageDeletesItsReminders(t *testing.T) {
 	assert.Zero(t, n)
 }
 
-func TestPostgresBaseline_MessageDefaultsMatchMySQLSemantics(t *testing.T) {
+func TestPostgresBaseline_MessageDefaults(t *testing.T) {
 	db, _ := dbtest.StartPostgresBaseline(t)
 
 	var viewCount, maxViewCount int

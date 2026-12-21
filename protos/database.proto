@@ -148,7 +148,7 @@ service dbService{
 
     // Upload-session RPCs — the database service owns the file_upload_sessions
     // table and all SQL for it.  The web service must call these instead of
-    // reaching MySQL directly.
+    // querying the database directly.
     rpc CreateUploadSession(CreateUploadSessionRequest) returns (google.protobuf.Empty) {}
     rpc GetUploadSession(GetUploadSessionRequest) returns (GetUploadSessionResponse) {}
     rpc AddCompletedPart(AddCompletedPartRequest) returns (google.protobuf.Empty) {}

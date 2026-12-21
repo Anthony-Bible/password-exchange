@@ -6,7 +6,6 @@ import (
 
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/golang-migrate/migrate/v4/database"
-	"github.com/golang-migrate/migrate/v4/database/mysql"
 	"github.com/golang-migrate/migrate/v4/database/pgx/v5"
 	"github.com/golang-migrate/migrate/v4/database/sqlite3"
 	_ "github.com/golang-migrate/migrate/v4/source/file"
@@ -19,7 +18,6 @@ import (
 type Dialect string
 
 const (
-	DialectMySQL    Dialect = "mysql"
 	DialectPostgres Dialect = "postgres"
 	DialectSQLite3  Dialect = "sqlite3"
 )
@@ -32,10 +30,11 @@ type Migrator struct {
 }
 
 // NewMigrator creates a new Migrator instance. For postgres the embedded
-// migrations are used and migrationsDir is ignored.
+// migrations are used and migrationsDir is ignored; sqlite3 (tests only) reads
+// file migrations from migrationsDir.
 func NewMigrator(db *sql.DB, dialect Dialect, migrationsDir string) (*Migrator, error) {
 	switch dialect {
-	case DialectMySQL, DialectPostgres, DialectSQLite3:
+	case DialectPostgres, DialectSQLite3:
 	default:
 		return nil, fmt.Errorf("unsupported database dialect: %q", string(dialect))
 	}
@@ -128,8 +127,6 @@ func (m *Migrator) getMigrateInstance() (*migrate.Migrate, error) {
 	var err error
 
 	switch m.dialect {
-	case DialectMySQL:
-		driver, err = mysql.WithInstance(m.db, &mysql.Config{})
 	case DialectSQLite3:
 		driver, err = sqlite3.WithInstance(m.db, &sqlite3.Config{})
 	default:

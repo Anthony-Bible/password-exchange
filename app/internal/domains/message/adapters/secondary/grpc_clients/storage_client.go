@@ -149,7 +149,7 @@ func (c *StorageClient) GetMessage(
 
 // HealthCheck queries the storage service's standard gRPC health endpoint
 // and returns nil only when the overall service reports SERVING. The storage
-// server flips its status based on real MySQL connectivity, so a NOT_SERVING
+// server flips its status based on real database connectivity, so a NOT_SERVING
 // response here means /readyz should fail the pod off the load balancer.
 func (c *StorageClient) HealthCheck(ctx context.Context) error {
 	return checkServing(ctx, c.healthClient, "storage")

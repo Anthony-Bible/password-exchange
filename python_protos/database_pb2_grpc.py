@@ -139,7 +139,7 @@ class dbServiceServicer(object):
     def CreateUploadSession(self, request, context):
         """Upload-session RPCs — the database service owns the file_upload_sessions
         table and all SQL for it.  The web service must call these instead of
-        reaching MySQL directly.
+        querying the database directly.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

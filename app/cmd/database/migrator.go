@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/Anthony-Bible/password-exchange/app/internal/shared/database/migrations"
-	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -21,36 +20,36 @@ type Migrator interface {
 	Force(version int) error
 }
 
-// defaultMigrator implements the Migrator interface.
+// newMigrationsDir is where `migrate create` writes new files: the directory
+// embedded by app/migrations and applied by Up.
+var newMigrationsDir = filepath.Join("migrations", "postgres")
+
+// defaultMigrator implements the Migrator interface against Postgres using the
+// embedded migrations (golang-migrate ignores the directory argument for them,
+// so "" is passed).
 type defaultMigrator struct {
-	db            *sql.DB
-	dialect       migrations.Dialect
-	migrationsDir string
+	db *sql.DB
 }
 
-// NewMigrator creates a new instance of the default Migrator implementation.
-func NewMigrator(db *sql.DB, dialect migrations.Dialect, migrationsDir string) (Migrator, error) {
-	return &defaultMigrator{
-		db:            db,
-		dialect:       dialect,
-		migrationsDir: migrationsDir,
-	}, nil
+// NewMigrator creates a new instance of the default Postgres Migrator.
+func NewMigrator(db *sql.DB) (Migrator, error) {
+	return &defaultMigrator{db: db}, nil
 }
 
 func (m *defaultMigrator) Up() error {
-	return migrations.Up(m.db, m.dialect, m.migrationsDir)
+	return migrations.Up(m.db, migrations.DialectPostgres, "")
 }
 
 func (m *defaultMigrator) Down() error {
-	return migrations.Down(m.db, m.dialect, m.migrationsDir)
+	return migrations.Down(m.db, migrations.DialectPostgres, "")
 }
 
 func (m *defaultMigrator) Version() (uint, bool, error) {
-	return migrations.Version(m.db, m.dialect, m.migrationsDir)
+	return migrations.Version(m.db, migrations.DialectPostgres, "")
 }
 
 func (m *defaultMigrator) Force(version int) error {
-	return migrations.Force(m.db, m.dialect, m.migrationsDir, version)
+	return migrations.Force(m.db, migrations.DialectPostgres, "", version)
 }
 
 func (m *defaultMigrator) Create(name string) error {
@@ -58,11 +57,7 @@ func (m *defaultMigrator) Create(name string) error {
 	upFileName := fmt.Sprintf("%s_%s.up.sql", timestamp, name)
 	downFileName := fmt.Sprintf("%s_%s.down.sql", timestamp, name)
 
-	dir := m.migrationsDir
-	if m.dialect == migrations.DialectPostgres {
-		dir = filepath.Join(dir, "postgres")
-	}
-
+	dir := newMigrationsDir
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("could not create migrations directory: %w", err)
 	}
