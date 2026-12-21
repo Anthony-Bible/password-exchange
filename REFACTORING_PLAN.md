@@ -94,7 +94,7 @@ Successfully extracted Storage domain with complete hexagonal architecture:
 - ✅ MessageRepository interface in domain for outbound data access
 
 **Adapters:**
-- ✅ `adapters/secondary/mysql/adapter.go` - MySQL implementation of MessageRepository
+- ✅ `adapters/secondary/postgres/adapter.go` - PostgreSQL implementation of MessageRepository
 - ✅ `adapters/primary/grpc/server.go` - gRPC server implementing protobuf interface
 
 **Integration:**
@@ -265,10 +265,10 @@ Extract business logic from current services into domain layers:
 #### 5.3: Storage Domain ✅
 - [x] Extract repository patterns from `cmd/database/database2.go`
 - [x] Create data access abstractions with MessageRepository interface
-- [x] Define query composition logic in MySQL adapter
+- [x] Define query composition logic in PostgreSQL adapter
 - [x] Move to `internal/domains/storage/domain/`
 - [x] Implement hexagonal architecture with ports and adapters
-- [x] Create MySQL secondary adapter
+- [x] Create PostgreSQL secondary adapter
 - [x] Create gRPC primary adapter
 - [x] Maintain backward compatibility
 - [x] Test and deploy successfully
@@ -310,7 +310,7 @@ Created port interfaces for each domain:
 Created adapter implementations:
 
 #### 7.1: Secondary Adapters (Infrastructure)
-- [x] `storage/adapters/secondary/mysql/` - MySQL database adapter
+- [x] `storage/adapters/secondary/postgres/` - PostgreSQL database adapter
 - [x] `encryption/adapters/secondary/memory/` - In-memory key generation
 - [x] `notification/adapters/secondary/smtp/` - SMTP email adapter
 - [x] `notification/adapters/secondary/rabbitmq/` - RabbitMQ consumer adapter
@@ -389,7 +389,7 @@ Create comprehensive documentation:
 ✅ **Complete Hexagonal Architecture** - All four domains (Storage, Encryption, Notification, Message) fully extracted
 ✅ **Domain-Driven Design** - Business logic completely separated from infrastructure across all domains
 ✅ **Comprehensive Dependency Injection** - Clean service composition with interface-based dependencies
-✅ **Repository Pattern** - Data access abstraction with MySQL implementation
+✅ **Repository Pattern** - Data access abstraction with PostgreSQL implementation
 ✅ **Cryptographic Abstraction** - Encryption business logic separated with AES-GCM implementation
 ✅ **Notification Abstraction** - Email and queue handling separated with SMTP and RabbitMQ implementations
 ✅ **Web Layer Abstraction** - HTTP handling separated from business logic with Gin implementation
