@@ -295,3 +295,31 @@ func TestPassword_NeverLoggedOrReturned(t *testing.T) {
 	require.NoError(t, err, string(out))
 	assert.NotContains(t, string(out), "Zq9secret")
 }
+
+// A link whose peer vanished without closing the socket only shows up as a
+// declare that never returns. It must not consume the whole send budget.
+func TestSend_ReplacesUnresponsiveReusedLinkWithinTheSameSend(t *testing.T) {
+	stale := &fakeLink{}
+	b := &fakeBroker{links: []*fakeLink{stale}}
+	p := newFakePublisher(b)
+	require.NoError(t, send(p))
+
+	stale.blockOnce = make(chan struct{})
+	require.NoError(t, send(p))
+
+	connects, published := b.counts()
+	assert.Equal(t, 2, connects)
+	assert.Equal(t, 2, published)
+}
+
+func TestSend_TimeoutErrorIsOneLineAndNamesTheDeadline(t *testing.T) {
+	b := &fakeBroker{links: []*fakeLink{{blockOnce: make(chan struct{})}}}
+	p := newFakePublisher(b)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	err := p.SendMessageNotification(ctx, testRequest)
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NotContains(t, err.Error(), "\n")
+}

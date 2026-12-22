@@ -81,3 +81,11 @@ func TestBuild_AcceptsIPv6Host(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "::1", parsed.Host)
 }
+
+func TestBuild_AcceptsPercentEncodedHost(t *testing.T) {
+	got, err := Build("user", "pw", "[fe80::1%25eth0]", 5672)
+	require.NoError(t, err)
+	parsed, err := amqp.ParseURI(got)
+	require.NoError(t, err)
+	assert.Equal(t, "fe80::1%eth0", parsed.Host)
+}
