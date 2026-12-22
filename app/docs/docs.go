@@ -288,7 +288,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Validation error",
+                        "description": "Validation error, or notifications_disabled",
                         "schema": {
                             "$ref": "#/definitions/models.StandardErrorResponse"
                         }
@@ -467,7 +467,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Validation error",
+                        "description": "Validation error, or notifications_disabled",
                         "schema": {
                             "$ref": "#/definitions/models.StandardErrorResponse"
                         }
