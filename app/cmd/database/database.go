@@ -177,7 +177,10 @@ func openDatabase(c config.PassConfig) (*sql.DB, error) {
 	default:
 		return nil, fmt.Errorf("unsupported PASSWORDEXCHANGE_DBDRIVER %q (expected \"postgres\")", c.DbDriver)
 	}
-	db, err := sql.Open("pgx", dsn.PostgresURL(c.DbHost, c.DbPort, c.DbUser, c.DbPass, c.DbName))
+	if err := dsn.ValidateSSLMode(c.DbSSLMode); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("pgx", dsn.PostgresURL(c.DbHost, c.DbPort, c.DbUser, c.DbPass, c.DbName, c.DbSSLMode))
 	if err != nil {
 		return nil, fmt.Errorf("error opening database: %w", err)
 	}

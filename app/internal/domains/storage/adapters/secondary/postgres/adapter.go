@@ -156,7 +156,7 @@ func (m *PostgresAdapter) Connect() error {
 	if m.db != nil {
 		return nil
 	}
-	db, err := sql.Open("pgx", dsn.PostgresURL(m.config.Host, m.config.Port, m.config.User, m.config.Password, m.config.Name))
+	db, err := sql.Open("pgx", dsn.PostgresURL(m.config.Host, m.config.Port, m.config.User, m.config.Password, m.config.Name, m.config.SSLMode))
 	if err != nil {
 		m.logger.Error().Err(err).Msg("Failed to open Postgres connection")
 		return fmt.Errorf("%w: %v", domain.ErrDatabaseConnection, err)

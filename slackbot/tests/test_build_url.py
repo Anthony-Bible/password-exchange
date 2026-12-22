@@ -167,3 +167,36 @@ def test_url_object_carries_arbitrary_values_verbatim(user, password, db, host, 
     assert (url.username, url.password, url.host, url.port, url.database) == (
         user, password, host, p, db,
     )
+
+
+SSL_MODES = ["disable", "require", "verify-ca", "verify-full"]
+
+
+@pytest.mark.parametrize("extra", [{}, {"OAUTHDB_SSLMODE": ""}])
+def test_unset_sslmode_leaves_the_url_without_one(extra):
+    # libpq then applies its own default, which is today's behaviour.
+    assert dict(oauth_db.build_url({**BASE, **extra}).query) == {}
+
+
+@pytest.mark.parametrize("mode", SSL_MODES)
+def test_sslmode_reaches_the_driver_connect_arguments(mode):
+    engine = oauth_db.make_engine({**BASE, "OAUTHDB_SSLMODE": mode})
+    try:
+        assert roundtrip(engine.url).query["sslmode"] == mode
+        _, kwargs = engine.dialect.create_connect_args(engine.url)
+        assert kwargs["sslmode"] == mode
+    finally:
+        engine.dispose()
+
+
+@settings(max_examples=200)
+@given(mode=st.text(min_size=1, max_size=20).filter(lambda m: m not in SSL_MODES))
+def test_any_other_sslmode_is_rejected_naming_the_variable(mode):
+    with pytest.raises(ValueError, match="OAUTHDB_SSLMODE"):
+        oauth_db.build_url({**BASE, "OAUTHDB_SSLMODE": mode})
+
+
+@pytest.mark.parametrize("mode", ["allow", "prefer", "Require", " require"])
+def test_near_miss_sslmodes_are_rejected(mode):
+    with pytest.raises(ValueError, match="verify-full"):
+        oauth_db.make_engine({**BASE, "OAUTHDB_SSLMODE": mode})

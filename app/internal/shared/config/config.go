@@ -150,4 +150,5 @@ type PassConfig struct {
 	DbMaxOpenConns         int    `mapstructure:"dbmaxopenconns"`
 	EmailPort              int    `mapstructure:"emailport"`
 	RabPort                int    `mapstructure:"rabport"`
+	DbSSLMode              string `mapstructure:"dbsslmode"`
 }

@@ -36,7 +36,7 @@ func freshDatabase(t *testing.T) func() *sql.DB {
 	_, err := admin.Exec(fmt.Sprintf(`CREATE DATABASE %q`, name))
 	require.NoError(t, err)
 
-	url := dsn.PostgresURL(cfg.Host, cfg.Port, cfg.User, cfg.Password, name)
+	url := dsn.PostgresURL(cfg.Host, cfg.Port, cfg.User, cfg.Password, name, "")
 	return func() *sql.DB {
 		db, err := sql.Open("pgx", url)
 		require.NoError(t, err)

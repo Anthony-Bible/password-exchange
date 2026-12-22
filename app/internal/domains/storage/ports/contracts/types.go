@@ -59,6 +59,8 @@ type DatabaseConfig struct {
 	Name     string
 	// MaxOpenConns caps the Postgres connection pool. Zero means the adapter default.
 	MaxOpenConns int
+	// SSLMode is the Postgres sslmode. Empty means disable.
+	SSLMode string
 }
 
 // LogEvent is the shared structured-logging event contract. It is an alias to
