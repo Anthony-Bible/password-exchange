@@ -175,3 +175,40 @@ tests:
       - template: templates/database.deployment.yaml
         failedTemplate:
           errorPattern: mode
+
+  - it: does not expect the chart's own ServiceAccount before install, even when named
+    template: templates/migrate-job.yaml
+    set:
+      database.serviceAccountName: rel-password-exchange
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: default
+
+  - it: runs after install when the proxy needs the chart's ServiceAccount by name
+    template: templates/migrate-job.yaml
+    set:
+      database.external.host: ""
+      database.serviceAccountName: rel-password-exchange
+      cloudSqlProxy.enabled: true
+      cloudSqlProxy.instanceConnectionName: a:b:c
+    capabilities:
+      majorVersion: 1
+      minorVersion: 31
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,pre-upgrade
+
+  - it: treats a null setting as unset
+    template: templates/database.deployment.yaml
+    set:
+      database.external.port: null
+      database.external.sslmode: null
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBPORT, value: "5432"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBSSLMODE, value: disable}

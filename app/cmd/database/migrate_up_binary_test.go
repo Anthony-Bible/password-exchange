@@ -41,4 +41,6 @@ func TestBinary_MigrateUpExitsNonZeroWhenDatabaseIsUnreachable(t *testing.T) {
 		"PASSWORDEXCHANGE_DBNAME=nowhere",
 	)
 	assert.NotZero(t, code, out)
+	// It failed on the connection, not on an earlier configuration error.
+	assert.Contains(t, out, "connection refused")
 }

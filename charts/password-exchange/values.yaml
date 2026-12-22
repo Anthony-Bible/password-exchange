@@ -193,7 +193,7 @@ database:
   # Your Postgres.
   external:
     host: ""
-    # Empty: 5432.
+    # Empty: 5432. Ignored with the postgresql subchart.
     port: ""
     # Database name. Empty: passwordexchange.
     name: ""
@@ -223,7 +223,8 @@ database:
     backoffLimit: 2
     activeDeadlineSeconds: 300
     job:
-      # e.g. argocd.argoproj.io/hook: PreSync
+      # e.g. argocd.argoproj.io/hook: PreSync. Use PostSync with the postgresql
+      # subchart, or with cloudSqlProxy and the chart's ServiceAccount.
       annotations: {}
       # Added to database.podAnnotations on the Job's pod.
       podAnnotations: {}

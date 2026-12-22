@@ -134,7 +134,7 @@ manage, else the default.
 Args: (dict "name" "NAME_WITHOUT_PREFIX" "value" v "key" k "secretName" s "default" d).
 */}}
 {{- define "password-exchange.setting" }}
-{{- if ne (toString .value) "" }}
+{{- if not (or (kindIs "invalid" .value) (eq (toString .value) "")) }}
 {{- include "password-exchange.env" (list .name .value) }}
 {{- else if .key }}
 {{- if not .secretName }}
@@ -249,7 +249,12 @@ the user and password from another Secret.
 {{- $port = dig "service" "port" 5432 ($root.Values.postgresql | toJson | fromJson) | int }}
 {{- end }}
 {{- include "password-exchange.setting" (dict "name" "DBHOST" "value" $host "key" $keys.host "secretName" $settings "default" "") }}
+{{- /* database.external.port describes your Postgres, not the subchart's. */}}
+{{- if $subchart }}
+{{- include "password-exchange.env" (list "DBPORT" $port) }}
+{{- else }}
 {{- include "password-exchange.setting" (dict "name" "DBPORT" "value" $e.port "key" $keys.port "secretName" $settings "default" $port) }}
+{{- end }}
 {{- include "password-exchange.setting" (dict "name" "DBSSLMODE" "value" $e.sslmode "key" $keys.sslmode "secretName" $settings "default" "disable") }}
 {{- end }}
 {{- include "password-exchange.secretEnv" (dict "name" "DBUSER" "secretName" $secretName "key" $credentials.userKey) }}
@@ -306,12 +311,21 @@ starts before the app and does not keep a Job from completing.
 {{- end }}
 
 {{/*
+"true" when the database workload runs under the chart's ServiceAccount, whether
+by default or because database.serviceAccountName names it.
+*/}}
+{{- define "password-exchange.migrate.ownServiceAccount" -}}
+{{- $name := .Values.database.serviceAccountName }}
+{{- if or (not $name) (and .Values.serviceAccount.create (eq $name (include "password-exchange.serviceAccountName" .))) }}true{{- end }}
+{{- end }}
+
+{{/*
 "true" when the migration Job needs something that only exists once the release
 is installed: the subchart's Postgres, or the chart's ServiceAccount as the
 proxy's identity.
 */}}
 {{- define "password-exchange.migrate.postInstall" -}}
-{{- if or (include "password-exchange.database.usesSubchart" .) (and .Values.cloudSqlProxy.enabled .Values.serviceAccount.create (not .Values.database.serviceAccountName)) }}true{{- end }}
+{{- if or (include "password-exchange.database.usesSubchart" .) (and .Values.cloudSqlProxy.enabled .Values.serviceAccount.create (include "password-exchange.migrate.ownServiceAccount" .)) }}true{{- end }}
 {{- end }}
 
 {{- define "password-exchange.migrate.hook" -}}

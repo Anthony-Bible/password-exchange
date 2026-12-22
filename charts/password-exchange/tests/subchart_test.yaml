@@ -101,3 +101,23 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: cloudSqlProxy
+
+  - it: uses the subchart's port, not the external database's
+    template: templates/database.deployment.yaml
+    set:
+      database.external.port: 5433
+      database.external.existingSecret: other
+      database.external.existingSecretKeys.port: PGPORT
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBPORT, value: "5432"}
+
+  - it: waits on the subchart's port
+    template: templates/migrate-job.yaml
+    set:
+      database.external.port: 5433
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: /dev/tcp/rel-postgresql/5432\)
