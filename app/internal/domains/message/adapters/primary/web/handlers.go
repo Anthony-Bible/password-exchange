@@ -270,7 +270,8 @@ func (h *MessageHandler) Home(c *gin.Context) {
 
 func (h *MessageHandler) About(c *gin.Context) {
 	data := gin.H{
-		"Title": "About - Password Exchange",
+		"Title":                 "About - Password Exchange",
+		"NotificationsDisabled": h.notificationsDisabled,
 	}
 	h.renderHTMLOrMarkdown(c, http.StatusOK, "about.html", data, nil)
 }

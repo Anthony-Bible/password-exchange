@@ -427,16 +427,16 @@ func (h *MessageAPIHandler) NotifyMessage(c *gin.Context) {
 	ctxWithIP := context.WithValue(ctx, "RemoteIP", remoteIP)
 
 	if err := h.messageService.NotifyMessage(ctxWithIP, domainReq); err != nil {
+		if errors.Is(err, domain.ErrNotificationsDisabled) {
+			respondNotificationsDisabled(c)
+			return
+		}
+
 		logging.Error().
 			Err(err).
 			Str("messageId", messageID).
 			Interface("correlation_id", correlationID).
 			Msg("Failed to send deferred notification")
-
-		if errors.Is(err, domain.ErrNotificationsDisabled) {
-			respondNotificationsDisabled(c)
-			return
-		}
 
 		middleware.JSONErrorResponse(
 			c,
