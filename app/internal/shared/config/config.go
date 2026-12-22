@@ -118,16 +118,22 @@ type PassConfig struct {
 	// Host is the bare public hostname of the site, without a scheme.
 	Host string `mapstructure:"host"`
 
-	// The phase-keyed fields below are deprecated in favour of EncryptionService,
-	// DatabaseService and Host, and are only used when those are unset. They go
-	// away once existing deployments have moved to the new keys (#621).
+	// The phase-keyed fields below are only used when the un-phased ones are
+	// unset, and go away once existing deployments have moved (#621).
 	// The web service uses ProdHost and DevHost verbatim as a whole base URL
 	// ("https://host/"), so their values must not be copied into Host as is.
-	ProdHost               string `mapstructure:"prodhost"`
-	DevHost                string `mapstructure:"devhost"`
-	EncryptionProdService  string `mapstructure:"encryptionprodservice"`
-	DatabaseProdService    string `mapstructure:"databaseprodservice"`
-	EncryptionDevService   string `mapstructure:"encryptiondevservice"`
+
+	// Deprecated: use Host.
+	ProdHost string `mapstructure:"prodhost"`
+	// Deprecated: use Host.
+	DevHost string `mapstructure:"devhost"`
+	// Deprecated: use EncryptionService.
+	EncryptionProdService string `mapstructure:"encryptionprodservice"`
+	// Deprecated: use DatabaseService.
+	DatabaseProdService string `mapstructure:"databaseprodservice"`
+	// Deprecated: use EncryptionService.
+	EncryptionDevService string `mapstructure:"encryptiondevservice"`
+	// Deprecated: use DatabaseService.
 	DatabaseDevService     string `mapstructure:"databasedevservice"`
 	Loglevel               string `mapstructure:"loglevel"`
 	RunningEnvironment     string `mapstructure:"runningenvironment"`
