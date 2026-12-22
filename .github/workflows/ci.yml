@@ -134,6 +134,29 @@ jobs:
       context: ./e2e
       file: ./e2e/Dockerfile.firefox
 
+  # Kept apart from render_and_deploy, which must not depend on it: a public image
+  # that failed to publish turns the run red without holding back the deploy.
+  check_public_images:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    needs: [build_main_image, build_slackbot_image, build_e2e_image, build_e2e_firefox_image]
+    steps:
+      - name: Check public images were published
+        env:
+          MAIN: ${{ needs.build_main_image.outputs.public }}
+          SLACKBOT: ${{ needs.build_slackbot_image.outputs.public }}
+          E2E: ${{ needs.build_e2e_image.outputs.public }}
+          E2E_FIREFOX: ${{ needs.build_e2e_firefox_image.outputs.public }}
+        run: |
+          failed=0
+          for name in MAIN SLACKBOT E2E E2E_FIREFOX; do
+            if [[ "${!name}" != "success" ]]; then
+              echo "::error::${name}: public image not published (see that image's merge job)"
+              failed=1
+            fi
+          done
+          exit "${failed}"
+
   render_and_deploy:
     runs-on: ubuntu-24.04
     needs: [determine_version, build_main_image, build_slackbot_image, build_e2e_image, build_e2e_firefox_image]
