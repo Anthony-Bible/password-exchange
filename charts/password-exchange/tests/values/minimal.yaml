@@ -1,4 +1,7 @@
-# The smallest useful install: a public URL and a chart-managed Secret.
+# The smallest useful install: a public URL, a database host and a chart-managed Secret.
+database:
+  external:
+    host: pg
 config:
   baseUrl: https://pw.example.com
 secrets:

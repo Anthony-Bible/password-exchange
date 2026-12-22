@@ -50,7 +50,7 @@ tests:
     asserts:
       - lengthEqual:
           path: spec.template.spec.containers[0].env
-          count: 10
+          count: 11
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: PASSWORDEXCHANGE_RUNNINGENVIRONMENT, value: prod}
@@ -66,6 +66,9 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: PASSWORDEXCHANGE_DBPORT, value: "5432"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBSSLMODE, value: disable}
       - contains:
           path: spec.template.spec.containers[0].env
           content:
@@ -86,7 +89,7 @@ tests:
           content: {name: PASSWORDEXCHANGE_DBMAXOPENCONNS, value: "2"}
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: PASSWORDEXCHANGE_AUTOMIGRATE, value: "true"}
+          content: {name: PASSWORDEXCHANGE_AUTOMIGRATE, value: "false"}
       - notExists:
           path: spec.template.spec.containers[0].envFrom
 

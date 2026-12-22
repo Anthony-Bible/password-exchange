@@ -1,0 +1,103 @@
+suite: demo postgres subchart
+templates:
+  - templates/database.deployment.yaml
+  - templates/migrate-job.yaml
+  - charts/postgresql/templates/service.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+set:
+  database.external.host: ""
+  postgresql.enabled: true
+  postgresql.userDatabase.user.value: app
+  postgresql.userDatabase.password.value: app-pw
+  postgresql.settings.superuserPassword.value: root-pw
+tests:
+  - it: names its Service as the chart expects
+    template: charts/postgresql/templates/service.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: rel-postgresql
+
+  - it: derives host, name and credentials from the subchart
+    template: templates/database.deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBHOST, value: rel-postgresql}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBPORT, value: "5432"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBNAME, value: passwordexchange}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBUSER
+            valueFrom:
+              secretKeyRef: {name: rel-postgresql, key: USERDB_USER}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBPASS
+            valueFrom:
+              secretKeyRef: {name: rel-postgresql, key: USERDB_PASSWORD}
+
+  - it: follows the subchart name when the release contains it
+    release:
+      name: my-postgresql
+    template: templates/database.deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBHOST, value: my-postgresql}
+
+  - it: migrates after install, once Postgres accepts connections
+    template: templates/migrate-job.yaml
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,pre-upgrade
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: wait-for-postgres
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].command[2]
+          pattern: /dev/tcp/rel-postgresql/5432
+
+  - it: prefers an explicit external host
+    template: templates/database.deployment.yaml
+    set:
+      database.external.host: elsewhere
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBHOST, value: elsewhere}
+
+  - it: asks for the demo password, since none is generated
+    template: templates/database.deployment.yaml
+    set:
+      postgresql.userDatabase.password.value: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: userDatabase
+
+  - it: asks for the superuser password
+    template: templates/database.deployment.yaml
+    set:
+      postgresql.settings.superuserPassword.value: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: superuserPassword
+
+  - it: rejects the subchart together with the proxy
+    template: templates/database.deployment.yaml
+    set:
+      cloudSqlProxy.enabled: true
+      cloudSqlProxy.instanceConnectionName: a:b:c
+    asserts:
+      - failedTemplate:
+          errorPattern: cloudSqlProxy
