@@ -15,6 +15,8 @@ func TestSharedConfigAdapter_HostPrecedence(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "host wins over prodhost", cfg: config.PassConfig{Host: "new.example", ProdHost: "old.example"}, want: "https://new.example"},
+		{name: "trailing slash on host is dropped", cfg: config.PassConfig{Host: "new.example/"}, want: "https://new.example"},
+		{name: "host with a port, as the web service accepts", cfg: config.PassConfig{Host: "localhost:8080"}, want: "https://localhost:8080"},
 		{name: "prodhost when host unset", cfg: config.PassConfig{ProdHost: "old.example"}, want: "https://old.example"},
 		{name: "default when neither set", cfg: config.PassConfig{}, want: "https://password.exchange"},
 		{name: "devhost is never consulted", cfg: config.PassConfig{DevHost: "dev.example", RunningEnvironment: "dev"}, want: "https://password.exchange"},

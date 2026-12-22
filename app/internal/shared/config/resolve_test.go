@@ -151,7 +151,8 @@ func TestResolveServiceAddresses_ErrorNamesEveryKeyTried(t *testing.T) {
 			"encryptionservice", "databaseservice", "host",
 			"encryption" + e + "service", "database" + e + "service", e + "host",
 		} {
-			assert.Contains(t, err.Error(), key)
+			// Whole-word, so "prodhost" cannot stand in for "host".
+			assert.Regexp(t, `\b`+key+`\b`, err.Error())
 		}
 	})
 }
@@ -161,7 +162,7 @@ func TestResolveServiceAddresses_EnvironmentIsCaseInsensitive(t *testing.T) {
 	for _, env := range []string{"PROD", "Prod", "prod"} {
 		got, err := ResolveServiceAddresses(env, lookupIn(values), discardLogger())
 		require.NoError(t, err, env)
-		assert.Equal(t, "enc:50051", got.Encryption, env)
+		assert.Equal(t, ServiceAddresses{Encryption: "enc:50051", Database: "db:1", SiteURL: "https://a.example/"}, got, env)
 	}
 }
 
@@ -219,4 +220,22 @@ func TestResolveServiceAddresses_WarnsOnceWhenPhasedKeysIgnored(t *testing.T) {
 	assert.Empty(t, records("prod", unphased))
 	assert.Empty(t, records("", unphased))
 	assert.Empty(t, records("prod", phased("prod", "enc", "db:1", "https://a.example/")))
+}
+
+func TestResolveServiceAddresses_PartialMigration(t *testing.T) {
+	values := phased("prod", "old-enc", "db:1", "https://a.example/")
+	values["encryptionservice"] = "new-enc"
+
+	got, err := ResolveServiceAddresses("prod", lookupIn(values), discardLogger())
+
+	require.NoError(t, err)
+	assert.Equal(t, ServiceAddresses{Encryption: "new-enc:50051", Database: "db:1", SiteURL: "https://a.example/"}, got)
+}
+
+func TestPassConfig_Validate(t *testing.T) {
+	assert.NoError(t, PassConfig{}.Validate())
+	assert.NoError(t, PassConfig{Host: "a.example"}.Validate())
+	// The phase-keyed hosts hold whole URLs in existing deployments.
+	assert.NoError(t, PassConfig{ProdHost: "https://a.example/", DevHost: "https://b.example/"}.Validate())
+	assert.ErrorContains(t, PassConfig{Host: "https://a.example"}.Validate(), "://")
 }
