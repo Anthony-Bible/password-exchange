@@ -40,6 +40,12 @@ def test_bogus_driver_aborts_startup_naming_the_variable(program_env):
     assert "PASSWORDEXCHANGE_DBDRIVER" in proc.stderr
 
 
+def test_bogus_sslmode_aborts_startup_naming_the_variable(program_env):
+    proc = run_program({**program_env, **UNREACHABLE, "OAUTHDB_SSLMODE": "bogus"})
+    assert proc.returncode != 0
+    assert "OAUTHDB_SSLMODE" in proc.stderr
+
+
 def test_find_bot_logs_no_parameter_values(program_env, postgres_env):
     proc = subprocess.run(
         [sys.executable, str(TESTS_DIR / "_program_probe.py")],

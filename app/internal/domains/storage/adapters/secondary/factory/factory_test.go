@@ -1,6 +1,8 @@
 package factory
 
 import (
+	"encoding/binary"
+	"io"
 	"net"
 	"strconv"
 	"testing"
@@ -78,9 +80,59 @@ func TestPostgresRepository_ConnectsToConfiguredDbPort(t *testing.T) {
 }
 
 func TestDatabaseConfigFromPass_CopiesConnectionSettings(t *testing.T) {
-	pc := config.PassConfig{DbHost: "db.internal", DbPort: 6543, DbUser: "app", DbPass: "s3cret", DbName: "pe", DbMaxOpenConns: 7}
+	pc := config.PassConfig{DbHost: "db.internal", DbPort: 6543, DbUser: "app", DbPass: "s3cret", DbName: "pe", DbMaxOpenConns: 7, DbSSLMode: "verify-full"}
 
 	got := DatabaseConfigFromPass(pc)
 
-	assert.Equal(t, contracts.DatabaseConfig{Host: "db.internal", Port: 6543, User: "app", Password: "s3cret", Name: "pe", MaxOpenConns: 7}, got)
+	assert.Equal(t, contracts.DatabaseConfig{Host: "db.internal", Port: 6543, User: "app", Password: "s3cret", Name: "pe", MaxOpenConns: 7, SSLMode: "verify-full"}, got)
+}
+
+func TestNewMessageRepository_UnsupportedSSLModeFailsNamingTheVariableAndValue(t *testing.T) {
+	repo, err := NewMessageRepository("postgres", contracts.DatabaseConfig{SSLMode: "prefer"}, logtest.NewNoop(), noopValidator{})
+
+	require.Error(t, err)
+	assert.Nil(t, repo)
+	assert.Contains(t, err.Error(), "PASSWORDEXCHANGE_DBSSLMODE")
+	assert.Contains(t, err.Error(), "prefer")
+}
+
+// The adapter must put the configured mode on the wire: with sslmode=require it
+// opens with a Postgres SSLRequest instead of a plaintext startup message.
+func TestPostgresRepository_SSLModeControlsWhetherTLSIsRequested(t *testing.T) {
+	const sslRequestCode = 80877103
+	for mode, wantTLS := range map[string]bool{"": false, "disable": false, "require": true} {
+		t.Run("mode="+mode, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = ln.Close() })
+			_, portStr, _ := net.SplitHostPort(ln.Addr().String())
+			port, err := strconv.Atoi(portStr)
+			require.NoError(t, err)
+
+			code := make(chan uint32, 1)
+			go func() {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+				header := make([]byte, 8)
+				if _, err := io.ReadFull(conn, header); err == nil {
+					code <- binary.BigEndian.Uint32(header[4:])
+				}
+			}()
+
+			pc := config.PassConfig{DbHost: "127.0.0.1", DbPort: port, DbUser: "u", DbPass: "p", DbName: "d", DbSSLMode: mode}
+			repo, err := NewMessageRepository("postgres", DatabaseConfigFromPass(pc), logtest.NewNoop(), noopValidator{})
+			require.NoError(t, err)
+			assert.Error(t, repo.(interface{ Connect() error }).Connect())
+
+			select {
+			case got := <-code:
+				assert.Equal(t, wantTLS, got == sslRequestCode, "first message code %d", got)
+			case <-time.After(5 * time.Second):
+				t.Fatal("postgres adapter never connected")
+			}
+		})
+	}
 }
