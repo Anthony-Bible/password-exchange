@@ -1,0 +1,121 @@
+suite: encryption deployment
+templates:
+  - templates/encryption.deployment.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+tests:
+  - it: is release scoped with component labels
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: metadata.name
+          value: rel-password-exchange-encryption
+      - notExists:
+          path: metadata.namespace
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: encryption
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: password-exchange
+            app.kubernetes.io/instance: rel
+            app.kubernetes.io/component: encryption
+
+  - it: runs the encryption command with gRPC probes on 50051
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/anthony-bible/password-exchange:0.0.0
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [encryption]
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - {name: grpc, containerPort: 50051}
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value:
+            grpc: {port: 50051}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value:
+            grpc: {port: 50051}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+
+  - it: gets no credentials, only its two keys
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 2
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RUNNINGENVIRONMENT, value: prod}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_LOGLEVEL, value: info}
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/secret"]
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/config"]
+          pattern: ^[0-9a-f]{64}$
+
+  - it: follows the log level and environment name
+    set:
+      global.logLevel: debug
+      config.runningEnvironment: dev
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_LOGLEVEL, value: debug}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RUNNINGENVIRONMENT, value: dev}
+
+  - it: defaults to two replicas and no resources
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+      - notExists:
+          path: spec.template.spec.containers[0].resources
+
+  - it: honours replicas, resources and affinity
+    set:
+      encryption.replicaCount: 0
+      encryption.resources: {limits: {cpu: "1"}}
+      encryption.affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - {key: k, operator: Exists}
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 0
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.cpu
+          value: "1"
+      - exists:
+          path: spec.template.spec.affinity.nodeAffinity
+
+  - it: is not rendered when disabled
+    set:
+      encryption.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

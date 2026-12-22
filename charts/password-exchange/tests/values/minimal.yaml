@@ -1,0 +1,11 @@
+# The smallest useful install: a public URL and a chart-managed Secret.
+config:
+  baseUrl: https://pw.example.com
+secrets:
+  values:
+    PASSWORDEXCHANGE_DBUSER: db-user
+    PASSWORDEXCHANGE_DBPASS: db-pass
+    PASSWORDEXCHANGE_RABUSER: rab-user
+    PASSWORDEXCHANGE_RABPASS: rab-pass
+    PASSWORDEXCHANGE_EMAILUSER: smtp-user
+    PASSWORDEXCHANGE_EMAILPASS: smtp-pass

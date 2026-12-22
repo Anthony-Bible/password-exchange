@@ -1,0 +1,99 @@
+suite: values schema
+templates:
+  - templates/web.deployment.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+tests:
+  - it: requires config.baseUrl
+    set:
+      config.baseUrl: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: baseUrl
+
+  # HOST is a bare hostname and Go always prefixes https://.
+  - it: rejects a plain http baseUrl
+    set:
+      config.baseUrl: http://pw.example.com
+    asserts:
+      - failedTemplate:
+          errorPattern: baseUrl
+
+  - it: rejects a baseUrl without a scheme
+    set:
+      config.baseUrl: pw.example.com
+    asserts:
+      - failedTemplate:
+          errorPattern: baseUrl
+
+  - it: rejects a baseUrl with a path
+    set:
+      config.baseUrl: https://example.com/pw
+    asserts:
+      - failedTemplate:
+          errorPattern: baseUrl
+
+  - it: rejects a string replicaCount
+    set:
+      web.replicaCount: two
+    asserts:
+      - failedTemplate:
+          errorPattern: replicaCount
+
+  - it: rejects a fractional replicaCount
+    set:
+      database.replicaCount: 1.5
+    asserts:
+      - failedTemplate:
+          errorPattern: replicaCount
+
+  - it: rejects an unknown pullPolicy
+    set:
+      image.pullPolicy: Sometimes
+    asserts:
+      - failedTemplate:
+          errorPattern: pullPolicy
+
+  - it: rejects a digest without an algorithm
+    set:
+      image.digest: abc123
+    asserts:
+      - failedTemplate:
+          errorPattern: digest
+
+  - it: rejects an unknown podAntiAffinity
+    set:
+      email.podAntiAffinity: maybe
+    asserts:
+      - failedTemplate:
+          errorPattern: podAntiAffinity
+
+  - it: rejects an unknown migrations mode
+    set:
+      database.migrations.mode: sometimes
+    asserts:
+      - failedTemplate:
+          errorPattern: mode
+
+  - it: keeps port 8080 for metrics
+    set:
+      web.service.port: 8080
+    asserts:
+      - failedTemplate:
+          errorPattern: port
+
+  - it: rejects a misspelt top level key
+    set:
+      podLabel: {version: x}
+    asserts:
+      - failedTemplate:
+          errorPattern: podLabel
+
+  - it: rejects a misspelt override key
+    set:
+      web.deployment.selector: {app: x}
+    asserts:
+      - failedTemplate:
+          errorPattern: selector

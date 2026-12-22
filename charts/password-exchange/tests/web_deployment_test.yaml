@@ -1,0 +1,456 @@
+suite: web deployment
+templates:
+  - templates/web.deployment.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+tests:
+  - it: is release scoped, carries the standard labels and no namespace
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Deployment
+      - equal:
+          path: metadata.name
+          value: rel-password-exchange-web
+      - notExists:
+          path: metadata.namespace
+      - equal:
+          path: metadata.labels["app.kubernetes.io/name"]
+          value: password-exchange
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: rel
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: web
+      - equal:
+          path: metadata.labels["app.kubernetes.io/managed-by"]
+          value: Helm
+      - equal:
+          path: metadata.labels["app.kubernetes.io/version"]
+          value: "0.0.0"
+      - exists:
+          path: metadata.labels["helm.sh/chart"]
+
+  - it: selects on name, instance and component only
+    asserts:
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: password-exchange
+            app.kubernetes.io/instance: rel
+            app.kubernetes.io/component: web
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: password-exchange
+            app.kubernetes.io/instance: rel
+            app.kubernetes.io/component: web
+
+  - it: defaults the image tag to the appVersion
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/anthony-bible/password-exchange:0.0.0
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: IfNotPresent
+
+  - it: uses an explicit tag
+    set:
+      image.tag: v1.2.3
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/anthony-bible/password-exchange:v1.2.3
+
+  - it: prefers the digest over the tag
+    set:
+      image.tag: v1.2.3
+      image.digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/anthony-bible/password-exchange@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  - it: runs the web command on port 8080 with the live probes
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: web
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [web]
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - name: http
+              containerPort: 8080
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value:
+            httpGet: {path: /livez, port: 8080}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value:
+            httpGet: {path: /readyz, port: 8080}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+
+  - it: defaults to two replicas
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+
+  - it: honours replicaCount
+    set:
+      web.replicaCount: 5
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 5
+
+  - it: keeps the current resources by default
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests: {memory: 128Mi, cpu: 10m}
+            limits: {memory: 512Mi, cpu: 500m}
+
+  - it: lets resources be overridden
+    set:
+      web.resources.limits.cpu: "2"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.cpu
+          value: "2"
+
+  - it: passes affinity, nodeSelector and tolerations through
+    set:
+      web.affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 50
+              preference:
+                matchExpressions:
+                  - {key: kubernetes.io/arch, operator: In, values: [amd64]}
+      web.nodeSelector: {disk: ssd}
+      web.tolerations:
+        - {key: stable, value: rabbit, effect: NoSchedule}
+    asserts:
+      - equal:
+          path: spec.template.spec.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight
+          value: 50
+      - exists:
+          path: spec.template.spec.affinity.podAntiAffinity
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value: {disk: ssd}
+      - equal:
+          path: spec.template.spec.tolerations
+          value:
+            - {key: stable, value: rabbit, effect: NoSchedule}
+
+  - it: spreads pods softly by default
+    asserts:
+      - equal:
+          path: spec.template.spec.affinity.podAntiAffinity
+          value:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                podAffinityTerm:
+                  topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: password-exchange
+                      app.kubernetes.io/instance: rel
+                      app.kubernetes.io/component: web
+
+  - it: can require spreading
+    set:
+      web.podAntiAffinity: hard
+    asserts:
+      - equal:
+          path: spec.template.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].topologyKey
+          value: kubernetes.io/hostname
+      - notExists:
+          path: spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution
+
+  - it: can turn spreading off
+    set:
+      web.podAntiAffinity: none
+    asserts:
+      - notExists:
+          path: spec.template.spec.affinity
+
+  - it: lets an explicit podAntiAffinity replace the generated one
+    set:
+      web.affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: topology.kubernetes.io/zone
+    asserts:
+      - equal:
+          path: spec.template.spec.affinity.podAntiAffinity
+          value:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              - topologyKey: topology.kubernetes.io/zone
+
+  - it: adds pod labels and annotations without letting them replace selector labels
+    set:
+      global.podLabels: {version: abc, app.kubernetes.io/component: nope}
+      global.podAnnotations: {linkerd.io/inject: enabled, shared: global}
+      web.podAnnotations: {shared: web}
+      web.podLabels: {name: passwordexchange}
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels.version
+          value: abc
+      - equal:
+          path: spec.template.metadata.labels.name
+          value: passwordexchange
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: web
+      - equal:
+          path: spec.template.metadata.annotations["linkerd.io/inject"]
+          value: enabled
+      - equal:
+          path: spec.template.metadata.annotations.shared
+          value: web
+
+  - it: applies common and component annotations to the Deployment
+    set:
+      global.commonAnnotations: {team: a}
+      web.annotations: {argocd.argoproj.io/sync-wave: "1"}
+    asserts:
+      - equal:
+          path: metadata.annotations.team
+          value: a
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/sync-wave"]
+          value: "1"
+
+  - it: annotates the pod with config and secret checksums
+    asserts:
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/config"]
+          pattern: ^[0-9a-f]{64}$
+      - matchRegex:
+          path: spec.template.metadata.annotations["checksum/secret"]
+          pattern: ^[0-9a-f]{64}$
+
+  - it: has no secret checksum when the Secret is not chart managed
+    set:
+      secrets.existingSecret: foo
+    asserts:
+      - notExists:
+          path: spec.template.metadata.annotations["checksum/secret"]
+
+  - it: uses the chart ServiceAccount and no pull secrets by default
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: rel-password-exchange
+      - notExists:
+          path: spec.template.spec.imagePullSecrets
+
+  - it: passes imagePullSecrets through
+    set:
+      imagePullSecrets: [{name: regcred}]
+    asserts:
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value: [{name: regcred}]
+
+  - it: can override its ServiceAccount
+    set:
+      web.serviceAccountName: default
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: default
+
+  - it: is not rendered when disabled
+    set:
+      web.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # The env tests are order independent: a length check plus one entry each.
+  - it: gets exactly the web keys
+    set:
+      objectStorage.enabled: true
+      objectStorage.endpoint: s3.example.com
+      objectStorage.bucket: uploads
+      rabbitmq.external.host: mq.example.com
+      secrets.values.PASSWORDEXCHANGE_OBJECTSTORAGEACCESSKEY: ak
+      secrets.values.PASSWORDEXCHANGE_OBJECTSTORAGESECRETKEY: sk
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 18
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RUNNINGENVIRONMENT, value: prod}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_LOGLEVEL, value: info}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_HOST, value: pw.example.com}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_ENCRYPTIONSERVICE, value: "rel-password-exchange-encryption:50051"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DATABASESERVICE, value: "rel-password-exchange-database:50051"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_TURNSTILE_SECRET
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_TURNSTILE_SECRET, optional: true}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DEFAULTMAXVIEWCOUNT, value: "0"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_FILEUPLOADMAXSIZE, value: "0"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_OBJECTSTORAGEENDPOINT, value: s3.example.com}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_OBJECTSTORAGEACCESSKEY
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_OBJECTSTORAGEACCESSKEY}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_OBJECTSTORAGESECRETKEY
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_OBJECTSTORAGESECRETKEY}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_OBJECTSTORAGEBUCKET, value: uploads}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_OBJECTSTORAGEUSESSL, value: "true"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RABHOST, value: mq.example.com}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RABPORT, value: "5672"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_RABUSER
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_RABUSER}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_RABPASS
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_RABPASS}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RABQNAME, value: rel-password-exchange}
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+
+  - it: omits object storage keys when object storage is off
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 13
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_OBJECTSTORAGEUSESSL}
+          any: true
+
+  - it: derives a bare HOST that keeps a port and drops the trailing slash
+    set:
+      config.baseUrl: https://localhost:8443/
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_HOST, value: "localhost:8443"}
+
+  - it: renders large integers without scientific notation
+    set:
+      config.fileUploadMaxSize: 104857600
+      config.defaultMaxViewCount: 7
+      rabbitmq.external.port: 5673
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_FILEUPLOADMAXSIZE, value: "104857600"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DEFAULTMAXVIEWCOUNT, value: "7"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RABPORT, value: "5673"}
+
+  - it: points every secret ref at existingSecret
+    set:
+      secrets.existingSecret: foo
+      objectStorage.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_TURNSTILE_SECRET
+            valueFrom:
+              secretKeyRef: {name: foo, key: PASSWORDEXCHANGE_TURNSTILE_SECRET, optional: true}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_OBJECTSTORAGEACCESSKEY
+            valueFrom:
+              secretKeyRef: {name: foo, key: PASSWORDEXCHANGE_OBJECTSTORAGEACCESSKEY}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_OBJECTSTORAGESECRETKEY
+            valueFrom:
+              secretKeyRef: {name: foo, key: PASSWORDEXCHANGE_OBJECTSTORAGESECRETKEY}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_RABUSER
+            valueFrom:
+              secretKeyRef: {name: foo, key: PASSWORDEXCHANGE_RABUSER}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_RABPASS
+            valueFrom:
+              secretKeyRef: {name: foo, key: PASSWORDEXCHANGE_RABPASS}
+
+  - it: reads the turnstile secret from a configurable key
+    set:
+      config.turnstileSecretKey: captcha
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_TURNSTILE_SECRET
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange, key: captcha, optional: true}

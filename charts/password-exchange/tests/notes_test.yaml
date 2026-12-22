@@ -1,0 +1,41 @@
+suite: notes
+templates:
+  - templates/NOTES.txt
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+tests:
+  - it: warns that chart managed secrets live in release history
+    asserts:
+      - matchRegexRaw:
+          pattern: release history
+
+  - it: does not warn about release history with an existing Secret
+    set:
+      secrets.existingSecret: foo
+    asserts:
+      - notMatchRegexRaw:
+          pattern: release history
+
+  - it: names the dependencies that still need a host
+    asserts:
+      - matchRegexRaw:
+          pattern: database\.external\.host
+      - matchRegexRaw:
+          pattern: rabbitmq\.external\.host
+      - matchRegexRaw:
+          pattern: email\.smtp\.host
+
+  - it: stays quiet about hosts that are set
+    set:
+      database.external.host: pg
+      rabbitmq.external.host: mq
+      email.smtp.host: smtp
+    asserts:
+      - notMatchRegexRaw:
+          pattern: database\.external\.host
+      - notMatchRegexRaw:
+          pattern: rabbitmq\.external\.host
+      - notMatchRegexRaw:
+          pattern: email\.smtp\.host

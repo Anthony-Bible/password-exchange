@@ -1,0 +1,37 @@
+suite: email service
+templates:
+  - templates/email.service.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+tests:
+  - it: exposes the health endpoint on port 80
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: metadata.name
+          value: rel-password-exchange-email
+      - notExists:
+          path: metadata.namespace
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: email
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: password-exchange
+            app.kubernetes.io/instance: rel
+            app.kubernetes.io/component: email
+      - equal:
+          path: spec.ports
+          value:
+            - {name: http, protocol: TCP, port: 80, targetPort: 8080}
+
+  - it: is gated by notifications.enabled
+    set:
+      notifications.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
