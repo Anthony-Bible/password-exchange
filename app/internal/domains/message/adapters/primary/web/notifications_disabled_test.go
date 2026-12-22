@@ -100,3 +100,18 @@ func TestWithNotificationsDisabled_AppliesToAPIRoutes(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Contains(t, w.Body.String(), "notifications_disabled")
 }
+
+func TestAboutPage_AdvertisesRemindersOnlyWhenNotificationsEnabled(t *testing.T) {
+	for _, disabled := range []bool{false, true} {
+		server := newServerWithRealTemplates(&MockMessageService{})
+		if disabled {
+			server.WithNotificationsDisabled()
+		}
+		server.SetupRoutes()
+
+		body := serve(server, httptest.NewRequest(http.MethodGet, "/about", nil)).Body.String()
+
+		assert.Contains(t, body, "Optional passphrase protection")
+		assert.Equal(t, !disabled, strings.Contains(body, "Email reminders"), "disabled=%t", disabled)
+	}
+}
