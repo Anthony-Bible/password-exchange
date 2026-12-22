@@ -30,7 +30,7 @@ func emptyPostgresDB(t *testing.T) (host string, port int, user, pass, name stri
 	name = "cmd_database_fresh"
 	_, err := admin.Exec("CREATE DATABASE " + name)
 	require.NoError(t, err)
-	url := dsn.PostgresURL(cfg.Host, cfg.Port, cfg.User, cfg.Password, name)
+	url := dsn.PostgresURL(cfg.Host, cfg.Port, cfg.User, cfg.Password, name, "")
 	return cfg.Host, cfg.Port, cfg.User, cfg.Password, name, func() *sql.DB {
 		db, err := sql.Open("pgx", url)
 		require.NoError(t, err)

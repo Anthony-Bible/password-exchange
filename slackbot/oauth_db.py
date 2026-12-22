@@ -3,7 +3,9 @@
 The backing database is Postgres (via psycopg 3). PASSWORDEXCHANGE_DBDRIVER may
 be unset or "postgres"; any other value is rejected with a ValueError.
 PASSWORDEXCHANGE_DBHOST and PASSWORDEXCHANGE_DBPORT (default 5432) locate the
-server, and credentials come from the OAUTHDB_* variables. Pool size is capped by
+server, and credentials come from the OAUTHDB_* variables. OAUTHDB_SSLMODE may be
+disable, require, verify-ca or verify-full; when unset or empty the URL carries no
+sslmode and libpq's own default applies. Pool size is capped by
 OAUTHDB_POOL_SIZE (default 1) and OAUTHDB_MAX_OVERFLOW (default 0).
 """
 from sqlalchemy import create_engine
@@ -15,6 +17,7 @@ DEFAULT_POSTGRES_PORT = 5432
 # connections in total (#568), so each pod holds one unless overridden.
 DEFAULT_POOL_SIZE = 1
 DEFAULT_MAX_OVERFLOW = 0
+SSL_MODES = ("disable", "require", "verify-ca", "verify-full")
 
 
 def _port(raw, variable) -> int:
@@ -24,11 +27,23 @@ def _port(raw, variable) -> int:
         raise ValueError("invalid port %r in %s (expected an integer)" % (raw, variable)) from None
 
 
+def _ssl_query(env) -> dict:
+    mode = env.get("OAUTHDB_SSLMODE")
+    if not mode:
+        return {}
+    if mode not in SSL_MODES:
+        raise ValueError(
+            "unsupported OAUTHDB_SSLMODE %r (expected one of %s, or unset)" % (mode, ", ".join(SSL_MODES))
+        )
+    return {"sslmode": mode}
+
+
 def _postgres_url(env, **credentials) -> URL:
     return URL.create(
         "postgresql+psycopg",
         host=env.get("PASSWORDEXCHANGE_DBHOST"),
         port=_port(env.get("PASSWORDEXCHANGE_DBPORT") or DEFAULT_POSTGRES_PORT, "PASSWORDEXCHANGE_DBPORT"),
+        query=_ssl_query(env),
         **credentials,
     )
 
