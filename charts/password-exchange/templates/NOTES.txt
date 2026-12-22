@@ -17,14 +17,10 @@ or try it from your machine:
 WARNING: the postgresql subchart is for demo installs: one replica, no backups.
 `helm uninstall` leaves its PersistentVolumeClaim behind.
 {{- end }}
-{{- if and (or .Values.web.enabled .Values.notifications.enabled) (not .Values.rabbitmq.external.host) (not (.Values.rabbitmq.external.existingSecretKeys | default dict).host) }}
+{{- if .Values.rabbitmqsubchart.enabled }}
 
-WARNING: rabbitmq.external.host is empty. web exits at startup without a broker,
-even when notifications are disabled.
-{{- end }}
-{{- if and .Values.notifications.enabled (not .Values.email.smtp.host) (not (.Values.email.smtp.existingSecretKeys | default dict).host) }}
-
-WARNING: email.smtp.host is empty. No notification email can be sent.
+WARNING: the rabbitmqsubchart is the demo RabbitMQ: one replica, and queued messages
+are lost when its pod is replaced.
 {{- end }}
 {{- if .Values.secrets.existingSecret }}
 

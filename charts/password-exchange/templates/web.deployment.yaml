@@ -27,5 +27,9 @@
 {{- include "password-exchange.env" (list "OBJECTSTORAGEBUCKET" .Values.objectStorage.bucket) }}
 {{- include "password-exchange.env" (list "OBJECTSTORAGEUSESSL" .Values.objectStorage.useSSL) }}
 {{- end }}
+{{- if .Values.notifications.enabled }}
 {{- include "password-exchange.rabbitmqEnv" . }}
+{{- else }}
+{{- include "password-exchange.env" (list "NOTIFICATIONSENABLED" "false") }}
+{{- end }}
 {{- end }}

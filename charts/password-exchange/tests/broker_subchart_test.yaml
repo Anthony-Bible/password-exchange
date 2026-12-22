@@ -1,0 +1,114 @@
+suite: demo rabbitmq subchart
+templates:
+  - templates/web.deployment.yaml
+  - templates/email.deployment.yaml
+  - templates/secret.yaml
+  - templates/rabbitmq-demo-secret.yaml
+  - charts/rabbitmqsubchart/templates/service.yaml
+  - charts/rabbitmqsubchart/templates/statefulset.yaml
+  - charts/rabbitmqsubchart/templates/rabbit-config.yaml
+  - charts/rabbitmqsubchart/templates/plugins-config.yaml
+  - charts/rabbitmqsubchart/templates/scripts.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+set:
+  rabbitmq.external.host: ""
+  rabbitmqsubchart.enabled: true
+  rabbitmqsubchart.authentication.user.value: app
+  rabbitmqsubchart.authentication.password.value: app-pw
+  rabbitmqsubchart.authentication.erlangCookie.value: cookie
+tests:
+  - it: names its Service as the chart expects
+    template: charts/rabbitmqsubchart/templates/service.yaml
+    asserts:
+      - equal: {path: metadata.name, value: rel-rabbitmq}
+
+  - it: has container names Kubernetes accepts
+    template: charts/rabbitmqsubchart/templates/statefulset.yaml
+    asserts:
+      - matchRegex: {path: "spec.template.spec.containers[0].name", pattern: "^[a-z0-9-]+$"}
+
+  - it: derives host, port and credentials for web
+    template: templates/web.deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RABHOST, value: rel-rabbitmq}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RABPORT, value: "5672"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_RABUSER
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange-rabbitmq, key: username}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_RABPASS
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange-rabbitmq, key: password}
+
+  - it: stores the demo credentials for the app
+    template: templates/rabbitmq-demo-secret.yaml
+    asserts:
+      - equal: {path: stringData.username, value: app}
+      - equal: {path: stringData.password, value: app-pw}
+
+  - it: uses the subchart's own Secret when given one
+    template: templates/email.deployment.yaml
+    set:
+      rabbitmqsubchart.authentication:
+        existingSecret: demo-auth
+        user: {secretKey: u}
+        password: {secretKey: p}
+        erlangCookie: {secretKey: c}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_RABUSER
+            valueFrom:
+              secretKeyRef: {name: demo-auth, key: u}
+
+  - it: prefers an explicit external host
+    template: templates/email.deployment.yaml
+    set:
+      rabbitmq.external.host: elsewhere
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RABHOST, value: elsewhere}
+
+  - it: has no default login
+    template: templates/rabbitmq-demo-secret.yaml
+    set:
+      web.enabled: false
+      notifications.enabled: false
+      rabbitmqsubchart.authentication.password.value: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: rabbitmqsubchart\.authentication
+
+  - it: rejects the guest user
+    template: templates/rabbitmq-demo-secret.yaml
+    set:
+      web.enabled: false
+      notifications.enabled: false
+      rabbitmqsubchart.authentication.user.value: guest
+    asserts:
+      - failedTemplate:
+          errorPattern: guest
+
+  - it: asks for the Erlang cookie
+    template: templates/rabbitmq-demo-secret.yaml
+    set:
+      web.enabled: false
+      notifications.enabled: false
+      rabbitmqsubchart.authentication.erlangCookie.value: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: erlangCookie

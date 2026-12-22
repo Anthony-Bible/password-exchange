@@ -370,7 +370,7 @@ tests:
               secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_RABPASS}
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: PASSWORDEXCHANGE_RABQNAME, value: rel-password-exchange}
+          content: {name: PASSWORDEXCHANGE_RABQNAME, value: password-exchange}
       - notExists:
           path: spec.template.spec.containers[0].envFrom
 
