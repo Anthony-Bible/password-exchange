@@ -138,7 +138,7 @@ Args: (dict "name" "NAME_WITHOUT_PREFIX" "value" v "key" k "secretName" s "defau
 {{- include "password-exchange.env" (list .name .value) }}
 {{- else if .key }}
 {{- if not .secretName }}
-{{- fail (printf "Reading PASSWORDEXCHANGE_%s from key %q needs an existing Secret: set secrets.existingSecret (or database.external.existingSecret for database settings)" .name .key) }}
+{{- fail (printf "Reading PASSWORDEXCHANGE_%s from key %q needs an existing Secret: set secrets.existingSecret (or the existingSecret of database.external, rabbitmq.external or email.smtp)" .name .key) }}
 {{- end }}
 {{- include "password-exchange.secretEnv" (dict "name" .name "secretName" .secretName "key" .key) }}
 {{- else }}
@@ -146,19 +146,121 @@ Args: (dict "name" "NAME_WITHOUT_PREFIX" "value" v "key" k "secretName" s "defau
 {{- end }}
 {{- end }}
 
+{{/* Service name of the demo broker, mirroring the subchart's fullname rule. */}}
+{{- define "password-exchange.rabbitmqsubchart.fullname" -}}
+{{- $v := .Values.rabbitmqsubchart }}
+{{- if $v.fullnameOverride }}
+{{- $v.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- $name := $v.nameOverride | default "rabbitmqsubchart" }}
+{{- if contains $name .Release.Name }}
+{{- .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/* "true" when the app connects to the demo broker. */}}
+{{- define "password-exchange.rabbitmq.usesSubchart" -}}
+{{- $e := .Values.rabbitmq.external }}
+{{- if and .Values.rabbitmqsubchart.enabled (not $e.host) (not ($e.existingSecretKeys | default dict).host) }}true{{- end }}
+{{- end }}
+
+{{/* The Secret the chart creates to hand the demo broker's login to the app. */}}
+{{- define "password-exchange.rabbitmq.demoSecretName" -}}
+{{- printf "%s-rabbitmq" (include "password-exchange.fullname" .) }}
+{{- end }}
+
+{{/* Without a login the subchart's broker accepts guest/guest from anywhere. */}}
+{{- define "password-exchange.validateRabbitmqSubchart" }}
+{{- $a := .Values.rabbitmqsubchart.authentication | default dict }}
+{{- $field := ternary "secretKey" "value" (not (empty $a.existingSecret)) }}
+{{- range $name := list "user" "password" "erlangCookie" }}
+{{- if not (get (get $a $name | default dict) $field) }}
+{{- fail (printf "rabbitmqsubchart.authentication.%s.%s is required (the chart has no default login and generates none)" $name $field) }}
+{{- end }}
+{{- end }}
+{{- if and (not $a.existingSecret) (eq (toString $a.user.value) "guest") }}
+{{- fail "rabbitmqsubchart.authentication.user.value must not be guest" }}
+{{- end }}
+{{- end }}
+
+{{/*
+Where the broker user and password come from, as YAML: secret, userKey,
+passwordKey, and chartManaged (the values are in secrets.values).
+*/}}
+{{- define "password-exchange.rabbitmq.credentials" -}}
+{{- $e := .Values.rabbitmq.external }}
+{{- $keys := $e.existingSecretKeys | default dict }}
+{{- if $e.existingSecret }}
+secret: {{ $e.existingSecret | quote }}
+userKey: {{ $keys.user | default "username" | quote }}
+passwordKey: {{ $keys.password | default "password" | quote }}
+chartManaged: false
+{{- else if include "password-exchange.rabbitmq.usesSubchart" . }}
+{{- $a := .Values.rabbitmqsubchart.authentication }}
+{{- if $a.existingSecret }}
+secret: {{ $a.existingSecret | quote }}
+userKey: {{ $a.user.secretKey | quote }}
+passwordKey: {{ $a.password.secretKey | quote }}
+{{- else }}
+secret: {{ include "password-exchange.rabbitmq.demoSecretName" . | quote }}
+userKey: "username"
+passwordKey: "password"
+{{- end }}
+chartManaged: false
+{{- else }}
+secret: {{ include "password-exchange.secretName" . | quote }}
+userKey: {{ $keys.user | default "PASSWORDEXCHANGE_RABUSER" | quote }}
+passwordKey: {{ $keys.password | default "PASSWORDEXCHANGE_RABPASS" | quote }}
+chartManaged: {{ not .Values.secrets.existingSecret }}
+{{- end }}
+{{- end }}
+
+{{/* Where the SMTP user and password come from. Same shape as above. */}}
+{{- define "password-exchange.smtp.credentials" -}}
+{{- $s := .Values.email.smtp }}
+{{- $keys := $s.existingSecretKeys | default dict }}
+{{- if $s.existingSecret }}
+secret: {{ $s.existingSecret | quote }}
+userKey: {{ $keys.user | default "user" | quote }}
+passwordKey: {{ $keys.password | default "pass" | quote }}
+chartManaged: false
+{{- else }}
+secret: {{ include "password-exchange.secretName" . | quote }}
+userKey: {{ $keys.user | default "PASSWORDEXCHANGE_EMAILUSER" | quote }}
+passwordKey: {{ $keys.password | default "PASSWORDEXCHANGE_EMAILPASS" | quote }}
+chartManaged: {{ not .Values.secrets.existingSecret }}
+{{- end }}
+{{- end }}
+
 {{/* RabbitMQ settings, used by the publisher (web) and the consumer (email). */}}
 {{- define "password-exchange.rabbitmqEnv" }}
-{{- $secretName := include "password-exchange.secretName" . }}
-{{- $existing := .Values.secrets.existingSecret }}
-{{- $fullname := include "password-exchange.fullname" . }}
-{{- with .Values.rabbitmq.external }}
-{{- $keys := .existingSecretKeys | default dict }}
-{{- include "password-exchange.setting" (dict "name" "RABHOST" "value" .host "key" $keys.host "secretName" $existing "default" "") }}
-{{- include "password-exchange.setting" (dict "name" "RABPORT" "value" .port "key" $keys.port "secretName" $existing "default" 5672) }}
-{{- include "password-exchange.secretEnv" (dict "name" "RABUSER" "secretName" $secretName "key" $keys.user) }}
-{{- include "password-exchange.secretEnv" (dict "name" "RABPASS" "secretName" $secretName "key" $keys.password) }}
-{{- include "password-exchange.setting" (dict "name" "RABQNAME" "value" .queueName "key" $keys.queueName "secretName" $existing "default" $fullname) }}
+{{- if .Values.rabbitmqsubchart.enabled }}
+{{- include "password-exchange.validateRabbitmqSubchart" . }}
 {{- end }}
+{{- $e := .Values.rabbitmq.external }}
+{{- $keys := $e.existingSecretKeys | default dict }}
+{{- $settings := $e.existingSecret | default .Values.secrets.existingSecret }}
+{{- $credentials := include "password-exchange.rabbitmq.credentials" . | fromYaml }}
+{{- $host := $e.host }}
+{{- $subchart := include "password-exchange.rabbitmq.usesSubchart" . }}
+{{- if $subchart }}
+{{- $host = include "password-exchange.rabbitmqsubchart.fullname" . }}
+{{- else if not (or $host $keys.host) }}
+{{- fail "rabbitmq.external.host is required with notifications.enabled (or name rabbitmq.external.existingSecretKeys.host, or enable rabbitmqsubchart)" }}
+{{- end }}
+{{- include "password-exchange.setting" (dict "name" "RABHOST" "value" $host "key" $keys.host "secretName" $settings "default" "") }}
+{{- /* rabbitmq.external.port describes your broker, not the subchart's. */}}
+{{- if $subchart }}
+{{- include "password-exchange.env" (list "RABPORT" (dig "service" "amqp" "port" 5672 (.Values.rabbitmqsubchart | toJson | fromJson) | int)) }}
+{{- else }}
+{{- include "password-exchange.setting" (dict "name" "RABPORT" "value" $e.port "key" $keys.port "secretName" $settings "default" 5672) }}
+{{- end }}
+{{- include "password-exchange.secretEnv" (dict "name" "RABUSER" "secretName" $credentials.secret "key" $credentials.userKey) }}
+{{- include "password-exchange.secretEnv" (dict "name" "RABPASS" "secretName" $credentials.secret "key" $credentials.passwordKey) }}
+{{- include "password-exchange.setting" (dict "name" "RABQNAME" "value" $e.queueName "key" $keys.queueName "secretName" $settings "default" "password-exchange") }}
 {{- end }}
 
 {{/* Service name of the demo subchart, mirroring its own fullname rule. */}}
@@ -359,6 +461,9 @@ plus optional "initContainers" yaml.
 {{- if $secretValues }}
 {{- $_ := set $checksums "checksum/secret" (toJson $secretValues | sha256sum) }}
 {{- end }}
+{{- end }}
+{{- if contains (printf "name: %q" (include "password-exchange.rabbitmq.demoSecretName" $root)) .env }}
+{{- $_ := set $checksums "checksum/broker-secret" (toJson $root.Values.rabbitmqsubchart.authentication | sha256sum) }}
 {{- end }}
 {{- $podAnnotations := merge $checksums (deepCopy ($c.podAnnotations | default dict)) (deepCopy ($root.Values.global.podAnnotations | default dict)) }}
 {{- $affinity := deepCopy ($c.affinity | default dict) }}

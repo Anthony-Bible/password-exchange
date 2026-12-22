@@ -634,6 +634,10 @@
         }
       }
     },
+    "rabbitmqsubchart": {
+      "type": "object",
+      "properties": {"enabled": {"type": "boolean"}}
+    },
     "rabbitmq": {
       "type": "object",
       "additionalProperties": false,
@@ -660,6 +664,7 @@
             "queueName": {
               "type": "string"
             },
+            "existingSecret": {"type": "string"},
             "existingSecretKeys": {
               "type": "object",
               "additionalProperties": false,
@@ -809,6 +814,7 @@
             "from": {
               "type": "string"
             },
+            "existingSecret": {"type": "string"},
             "existingSecretKeys": {
               "type": "object",
               "additionalProperties": false,

@@ -10,15 +10,18 @@
 {{- end }}
 
 {{- define "password-exchange.email.env" }}
-{{- $secretName := include "password-exchange.secretName" . }}
 {{- include "password-exchange.commonEnv" . }}
 {{- include "password-exchange.rabbitmqEnv" . }}
 {{- $smtp := .Values.email.smtp }}
 {{- $keys := $smtp.existingSecretKeys | default dict }}
-{{- $existing := .Values.secrets.existingSecret }}
-{{- include "password-exchange.setting" (dict "name" "EMAILHOST" "value" $smtp.host "key" $keys.host "secretName" $existing "default" "") }}
-{{- include "password-exchange.setting" (dict "name" "EMAILPORT" "value" $smtp.port "key" $keys.port "secretName" $existing "default" 587) }}
-{{- include "password-exchange.secretEnv" (dict "name" "EMAILUSER" "secretName" $secretName "key" $keys.user) }}
-{{- include "password-exchange.secretEnv" (dict "name" "EMAILPASS" "secretName" $secretName "key" $keys.password) }}
-{{- include "password-exchange.setting" (dict "name" "EMAILFROM" "value" $smtp.from "key" $keys.from "secretName" $existing "default" "") }}
+{{- $settings := $smtp.existingSecret | default .Values.secrets.existingSecret }}
+{{- $credentials := include "password-exchange.smtp.credentials" . | fromYaml }}
+{{- if not (or $smtp.host $keys.host) }}
+{{- fail "email.smtp.host is required with notifications.enabled (or name email.smtp.existingSecretKeys.host)" }}
+{{- end }}
+{{- include "password-exchange.setting" (dict "name" "EMAILHOST" "value" $smtp.host "key" $keys.host "secretName" $settings "default" "") }}
+{{- include "password-exchange.setting" (dict "name" "EMAILPORT" "value" $smtp.port "key" $keys.port "secretName" $settings "default" 587) }}
+{{- include "password-exchange.secretEnv" (dict "name" "EMAILUSER" "secretName" $credentials.secret "key" $credentials.userKey) }}
+{{- include "password-exchange.secretEnv" (dict "name" "EMAILPASS" "secretName" $credentials.secret "key" $credentials.passwordKey) }}
+{{- include "password-exchange.setting" (dict "name" "EMAILFROM" "value" $smtp.from "key" $keys.from "secretName" $settings "default" "") }}
 {{- end }}

@@ -50,6 +50,7 @@ tests:
   - it: names the missing RabbitMQ host, for email
     template: templates/email.deployment.yaml
     set:
+      web.enabled: false
       rabbitmq.external.host: ""
     asserts:
       - failedTemplate:

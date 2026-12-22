@@ -2,7 +2,8 @@
 #
 # Minimum for an install: config.baseUrl, a Secret (secrets.existingSecret or
 # secrets.values), a database (database.external.host, cloudSqlProxy or the demo
-# postgresql subchart) and rabbitmq.external.host.
+# postgresql subchart), and either notifications.enabled=false or both a broker
+# (rabbitmq.external.host or the demo rabbitmqsubchart) and email.smtp.host.
 #
 # Host names and other connection settings do not have to be written here. Leave
 # the value empty and name the key in the matching existingSecretKeys to read it
@@ -84,7 +85,8 @@ secrets:
   # RabbitMQ user and password go into a URL unescaped, so avoid @ : / ? # %.
   values: {}
 
-# Turns the email service off. web still needs RabbitMQ to start.
+# false: no email notifications. The email service is not deployed, web gets no
+# RabbitMQ settings, and neither a broker nor SMTP is needed.
 notifications:
   enabled: true
 
@@ -268,19 +270,40 @@ postgresql:
     password:
       value: ""
 
+# Demo RabbitMQ (groundhog2k/rabbitmq): one replica, no persistence, not for
+# production (run the RabbitMQ Cluster Operator and set rabbitmq.external.host).
+# Set the three empty values below; there is no default login. The subchart puts
+# the user and password in a ConfigMap, or set authentication.existingSecret and
+# the three secretKey names instead. Avoid @ : / ? # % in the user and password.
+rabbitmqsubchart:
+  enabled: false
+  nameOverride: rabbitmq
+  authentication:
+    user:
+      value: ""
+    password:
+      value: ""
+    erlangCookie:
+      value: ""
+
 # Your RabbitMQ.
 rabbitmq:
   external:
     host: ""
     # Empty: 5672.
     port: ""
-    # Empty: the release prefix, so releases sharing a broker stay apart.
+    # Empty: password-exchange. Give releases sharing a broker different names.
     queueName: ""
-    # Keys in secrets.existingSecret. host, port and queueName are read only when
-    # named.
+    # Secret holding the broker user and password. Empty: they are read from
+    # secrets.existingSecret, or the chart's Secret.
+    existingSecret: ""
+    # Key names. user and password default to username and password with
+    # existingSecret above, and to PASSWORDEXCHANGE_RABUSER and
+    # PASSWORDEXCHANGE_RABPASS without it. The others are read only when named,
+    # from existingSecret above or else secrets.existingSecret.
     existingSecretKeys:
-      user: PASSWORDEXCHANGE_RABUSER
-      password: PASSWORDEXCHANGE_RABPASS
+      user: ""
+      password: ""
       host: ""
       port: ""
       queueName: ""
@@ -313,11 +336,16 @@ email:
     port: ""
     # Sender address.
     from: ""
-    # Keys in secrets.existingSecret. host, port and from are read only when
-    # named.
+    # Secret holding the SMTP user and password. Empty: they are read from
+    # secrets.existingSecret, or the chart's Secret.
+    existingSecret: ""
+    # Key names. user and password default to user and pass with existingSecret
+    # above, and to PASSWORDEXCHANGE_EMAILUSER and PASSWORDEXCHANGE_EMAILPASS
+    # without it. The others are read only when named, from existingSecret above
+    # or else secrets.existingSecret.
     existingSecretKeys:
-      user: PASSWORDEXCHANGE_EMAILUSER
-      password: PASSWORDEXCHANGE_EMAILPASS
+      user: ""
+      password: ""
       host: ""
       port: ""
       from: ""

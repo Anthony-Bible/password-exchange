@@ -6,6 +6,9 @@ templates:
   - templates/rabbitmq-demo-secret.yaml
   - charts/rabbitmqsubchart/templates/service.yaml
   - charts/rabbitmqsubchart/templates/statefulset.yaml
+  - charts/rabbitmqsubchart/templates/rabbit-config.yaml
+  - charts/rabbitmqsubchart/templates/plugins-config.yaml
+  - charts/rabbitmqsubchart/templates/scripts.yaml
 release:
   name: rel
 values:
@@ -81,24 +84,30 @@ tests:
           content: {name: PASSWORDEXCHANGE_RABHOST, value: elsewhere}
 
   - it: has no default login
-    template: templates/email.deployment.yaml
+    template: templates/rabbitmq-demo-secret.yaml
     set:
+      web.enabled: false
+      notifications.enabled: false
       rabbitmqsubchart.authentication.password.value: ""
     asserts:
       - failedTemplate:
           errorPattern: rabbitmqsubchart\.authentication
 
   - it: rejects the guest user
-    template: templates/email.deployment.yaml
+    template: templates/rabbitmq-demo-secret.yaml
     set:
+      web.enabled: false
+      notifications.enabled: false
       rabbitmqsubchart.authentication.user.value: guest
     asserts:
       - failedTemplate:
           errorPattern: guest
 
   - it: asks for the Erlang cookie
-    template: templates/email.deployment.yaml
+    template: templates/rabbitmq-demo-secret.yaml
     set:
+      web.enabled: false
+      notifications.enabled: false
       rabbitmqsubchart.authentication.erlangCookie.value: ""
     asserts:
       - failedTemplate:
