@@ -8,3 +8,10 @@ appVersion: "0.0.0"
 home: https://github.com/Anthony-Bible/password-exchange
 sources:
   - https://github.com/Anthony-Bible/password-exchange
+dependencies:
+  # Demo database only, off by default.
+  - name: postgres
+    alias: postgresql
+    version: 1.6.10
+    repository: https://groundhog2k.github.io/helm-charts
+    condition: postgresql.enabled

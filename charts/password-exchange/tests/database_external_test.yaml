@@ -1,0 +1,158 @@
+suite: external database wiring
+templates:
+  - templates/database.deployment.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+tests:
+  - it: renders an external database with credentials from its own Secret and no proxy
+    set:
+      database.external.host: db.example.com
+      database.external.existingSecret: pg-creds
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBHOST, value: db.example.com}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBPORT, value: "5432"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBNAME, value: passwordexchange}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBSSLMODE, value: disable}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBUSER
+            valueFrom:
+              secretKeyRef: {name: pg-creds, key: username}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBPASS
+            valueFrom:
+              secretKeyRef: {name: pg-creds, key: password}
+
+  - it: uses configured credential key names
+    set:
+      database.external.existingSecret: pg-creds
+      database.external.existingSecretKeys.user: PASSWORDEXCHANGE_DBUSER
+      database.external.existingSecretKeys.password: PASSWORDEXCHANGE_DBPASS
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBUSER
+            valueFrom:
+              secretKeyRef: {name: pg-creds, key: PASSWORDEXCHANGE_DBUSER}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBPASS
+            valueFrom:
+              secretKeyRef: {name: pg-creds, key: PASSWORDEXCHANGE_DBPASS}
+
+  - it: reads every unset connection setting from the database Secret
+    set:
+      database.external.host: ""
+      database.external.existingSecret: pg-creds
+      database.external.existingSecretKeys:
+        host: PASSWORDEXCHANGE_DBHOST
+        port: PASSWORDEXCHANGE_DBPORT
+        name: PASSWORDEXCHANGE_DBNAME
+        sslmode: PASSWORDEXCHANGE_DBSSLMODE
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBHOST
+            valueFrom:
+              secretKeyRef: {name: pg-creds, key: PASSWORDEXCHANGE_DBHOST}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBPORT
+            valueFrom:
+              secretKeyRef: {name: pg-creds, key: PASSWORDEXCHANGE_DBPORT}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBNAME
+            valueFrom:
+              secretKeyRef: {name: pg-creds, key: PASSWORDEXCHANGE_DBNAME}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBSSLMODE
+            valueFrom:
+              secretKeyRef: {name: pg-creds, key: PASSWORDEXCHANGE_DBSSLMODE}
+
+  - it: prefers explicit values over Secret keys
+    set:
+      database.external.host: h
+      database.external.port: 6000
+      database.external.name: n
+      database.external.sslmode: require
+      database.external.existingSecret: pg-creds
+      database.external.existingSecretKeys: {host: H, port: P, name: N, sslmode: S}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBHOST, value: h}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBPORT, value: "6000"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBNAME, value: "n"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBSSLMODE, value: require}
+
+  - it: reads connection settings from secrets.existingSecret without a database Secret
+    set:
+      database.external.host: ""
+      database.external.existingSecretKeys.host: DBHOST
+      secrets.existingSecret: app-secret
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBHOST
+            valueFrom:
+              secretKeyRef: {name: app-secret, key: DBHOST}
+
+  - it: needs an existing Secret to read a setting from
+    set:
+      database.external.host: ""
+      database.external.existingSecretKeys.host: DBHOST
+    asserts:
+      - failedTemplate:
+          errorPattern: existingSecret
+
+  - it: rejects an install with no database host at all
+    set:
+      database.external.host: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: host
+
+  - it: does not ask for a database when the database service is off
+    set:
+      database.external.host: ""
+      database.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: rejects an unknown sslmode
+    set:
+      database.external.sslmode: prefer
+    asserts:
+      - failedTemplate:
+          errorPattern: sslmode

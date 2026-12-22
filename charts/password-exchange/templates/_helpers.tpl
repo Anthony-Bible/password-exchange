@@ -128,21 +128,214 @@ key defaults to the full env var name.
 {{- include "password-exchange.env" (list "LOGLEVEL" .Values.global.logLevel) }}
 {{- end }}
 
+{{/*
+A connection setting: the value when set, else the named key of a Secret you
+manage, else the default.
+Args: (dict "name" "NAME_WITHOUT_PREFIX" "value" v "key" k "secretName" s "default" d).
+*/}}
+{{- define "password-exchange.setting" }}
+{{- if not (or (kindIs "invalid" .value) (eq (toString .value) "")) }}
+{{- include "password-exchange.env" (list .name .value) }}
+{{- else if .key }}
+{{- if not .secretName }}
+{{- fail (printf "Reading PASSWORDEXCHANGE_%s from key %q needs an existing Secret: set secrets.existingSecret (or database.external.existingSecret for database settings)" .name .key) }}
+{{- end }}
+{{- include "password-exchange.secretEnv" (dict "name" .name "secretName" .secretName "key" .key) }}
+{{- else }}
+{{- include "password-exchange.env" (list .name .default) }}
+{{- end }}
+{{- end }}
+
 {{/* RabbitMQ settings, used by the publisher (web) and the consumer (email). */}}
 {{- define "password-exchange.rabbitmqEnv" }}
 {{- $secretName := include "password-exchange.secretName" . }}
+{{- $existing := .Values.secrets.existingSecret }}
+{{- $fullname := include "password-exchange.fullname" . }}
 {{- with .Values.rabbitmq.external }}
-{{- include "password-exchange.env" (list "RABHOST" .host) }}
-{{- include "password-exchange.env" (list "RABPORT" (int64 .port)) }}
-{{- include "password-exchange.secretEnv" (dict "name" "RABUSER" "secretName" $secretName) }}
-{{- include "password-exchange.secretEnv" (dict "name" "RABPASS" "secretName" $secretName) }}
-{{- include "password-exchange.env" (list "RABQNAME" (.queueName | default (include "password-exchange.fullname" $))) }}
+{{- $keys := .existingSecretKeys | default dict }}
+{{- include "password-exchange.setting" (dict "name" "RABHOST" "value" .host "key" $keys.host "secretName" $existing "default" "") }}
+{{- include "password-exchange.setting" (dict "name" "RABPORT" "value" .port "key" $keys.port "secretName" $existing "default" 5672) }}
+{{- include "password-exchange.secretEnv" (dict "name" "RABUSER" "secretName" $secretName "key" $keys.user) }}
+{{- include "password-exchange.secretEnv" (dict "name" "RABPASS" "secretName" $secretName "key" $keys.password) }}
+{{- include "password-exchange.setting" (dict "name" "RABQNAME" "value" .queueName "key" $keys.queueName "secretName" $existing "default" $fullname) }}
+{{- end }}
+{{- end }}
+
+{{/* Service name of the demo subchart, mirroring its own fullname rule. */}}
+{{- define "password-exchange.postgresql.fullname" -}}
+{{- $v := .Values.postgresql }}
+{{- if $v.fullnameOverride }}
+{{- $v.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- $name := $v.nameOverride | default "postgresql" }}
+{{- if contains $name .Release.Name }}
+{{- .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/* "true" when the app connects to the demo subchart. */}}
+{{- define "password-exchange.database.usesSubchart" -}}
+{{- $e := .Values.database.external }}
+{{- if and .Values.postgresql.enabled (not .Values.cloudSqlProxy.enabled) (not $e.host) (not ($e.existingSecretKeys | default dict).host) }}true{{- end }}
+{{- end }}
+
+{{/*
+Where the database user and password come from, as YAML: secret, userKey,
+passwordKey, and chartManaged (the values are in secrets.values).
+*/}}
+{{- define "password-exchange.database.credentials" -}}
+{{- $e := .Values.database.external }}
+{{- $keys := $e.existingSecretKeys | default dict }}
+{{- if $e.existingSecret }}
+secret: {{ $e.existingSecret | quote }}
+userKey: {{ $keys.user | default "username" | quote }}
+passwordKey: {{ $keys.password | default "password" | quote }}
+chartManaged: false
+{{- else if include "password-exchange.database.usesSubchart" . }}
+{{- $u := .Values.postgresql.userDatabase }}
+secret: {{ $u.existingSecret | default (include "password-exchange.postgresql.fullname" .) | quote }}
+userKey: {{ $u.user.secretKey | default "USERDB_USER" | quote }}
+passwordKey: {{ $u.password.secretKey | default "USERDB_PASSWORD" | quote }}
+chartManaged: false
+{{- else }}
+secret: {{ include "password-exchange.secretName" . | quote }}
+userKey: {{ $keys.user | default "PASSWORDEXCHANGE_DBUSER" | quote }}
+passwordKey: {{ $keys.password | default "PASSWORDEXCHANGE_DBPASS" | quote }}
+chartManaged: {{ not .Values.secrets.existingSecret }}
+{{- end }}
+{{- end }}
+
+{{/* The subchart starts without what the app needs unless these are set. */}}
+{{- define "password-exchange.validatePostgresql" }}
+{{- with .Values.postgresql }}
+{{- if not (or .settings.existingSecret (.settings.superuserPassword).value) }}
+{{- fail "postgresql.settings.superuserPassword.value is required (the chart generates no passwords)" }}
+{{- end }}
+{{- if not (or .userDatabase.existingSecret (and (.userDatabase.user).value (.userDatabase.password).value)) }}
+{{- fail "postgresql.userDatabase.user.value and postgresql.userDatabase.password.value are required (the chart generates no passwords)" }}
+{{- end }}
 {{- end }}
 {{- end }}
 
 {{/*
+Database env, for every workload that talks to Postgres.
+Args: (dict "root" $ "maxOpenConns" n), plus optional "credentialsSecret" to read
+the user and password from another Secret.
+*/}}
+{{- define "password-exchange.dbEnv" }}
+{{- $root := .root }}
+{{- $e := $root.Values.database.external }}
+{{- $keys := $e.existingSecretKeys | default dict }}
+{{- $settings := $e.existingSecret | default $root.Values.secrets.existingSecret }}
+{{- $credentials := include "password-exchange.database.credentials" $root | fromYaml }}
+{{- $secretName := .credentialsSecret | default $credentials.secret }}
+{{- $subchart := include "password-exchange.database.usesSubchart" $root }}
+{{- if $root.Values.postgresql.enabled }}
+{{- include "password-exchange.validatePostgresql" $root }}
+{{- end }}
+{{- include "password-exchange.env" (list "DBDRIVER" "postgres") }}
+{{- if $root.Values.cloudSqlProxy.enabled }}
+{{- include "password-exchange.env" (list "DBHOST" "127.0.0.1") }}
+{{- include "password-exchange.env" (list "DBPORT" (int64 $root.Values.cloudSqlProxy.port)) }}
+{{- include "password-exchange.env" (list "DBSSLMODE" "disable") }}
+{{- else }}
+{{- $host := $e.host }}
+{{- $port := 5432 }}
+{{- if $subchart }}
+{{- $host = include "password-exchange.postgresql.fullname" $root }}
+{{- $port = dig "service" "port" 5432 ($root.Values.postgresql | toJson | fromJson) | int }}
+{{- end }}
+{{- include "password-exchange.setting" (dict "name" "DBHOST" "value" $host "key" $keys.host "secretName" $settings "default" "") }}
+{{- /* database.external.port describes your Postgres, not the subchart's. */}}
+{{- if $subchart }}
+{{- include "password-exchange.env" (list "DBPORT" $port) }}
+{{- else }}
+{{- include "password-exchange.setting" (dict "name" "DBPORT" "value" $e.port "key" $keys.port "secretName" $settings "default" $port) }}
+{{- end }}
+{{- include "password-exchange.setting" (dict "name" "DBSSLMODE" "value" $e.sslmode "key" $keys.sslmode "secretName" $settings "default" "disable") }}
+{{- end }}
+{{- include "password-exchange.secretEnv" (dict "name" "DBUSER" "secretName" $secretName "key" $credentials.userKey) }}
+{{- include "password-exchange.secretEnv" (dict "name" "DBPASS" "secretName" $secretName "key" $credentials.passwordKey) }}
+{{- $u := $root.Values.postgresql.userDatabase }}
+{{- if and $subchart (not $e.name) (not $keys.name) $u.existingSecret }}
+{{- include "password-exchange.secretEnv" (dict "name" "DBNAME" "secretName" $u.existingSecret "key" ($u.name.secretKey | default "POSTGRES_DB")) }}
+{{- else }}
+{{- $default := "passwordexchange" }}
+{{- if $subchart }}
+{{- $default = $u.name.value }}
+{{- end }}
+{{- include "password-exchange.setting" (dict "name" "DBNAME" "value" $e.name "key" $keys.name "secretName" $settings "default" $default) }}
+{{- end }}
+{{- include "password-exchange.env" (list "DBMAXOPENCONNS" (int64 .maxOpenConns)) }}
+{{- end }}
+
+{{/*
+Cloud SQL Auth Proxy as a native sidecar, as one initContainers list item. It
+starts before the app and does not keep a Job from completing.
+*/}}
+{{- define "password-exchange.cloudSqlProxy" -}}
+{{- if not (semverCompare ">=1.29.0-0" .Capabilities.KubeVersion.Version) }}
+{{- fail (printf "cloudSqlProxy.enabled needs Kubernetes 1.29 or newer for native sidecars, got %s" .Capabilities.KubeVersion.Version) }}
+{{- end }}
+{{- with .Values.cloudSqlProxy -}}
+- name: cloud-sql-proxy
+  image: {{ printf "%s:%s" .image .tag | quote }}
+  restartPolicy: Always
+  args:
+    - --structured-logs
+    - --port={{ int .port }}
+    - --health-check
+    - --http-address=0.0.0.0
+    - --http-port=9801
+    {{- range .extraArgs }}
+    - {{ . | quote }}
+    {{- end }}
+    - {{ required "cloudSqlProxy.instanceConnectionName is required" .instanceConnectionName | quote }}
+  startupProbe:
+    httpGet:
+      path: /startup
+      port: 9801
+    periodSeconds: 1
+    failureThreshold: 60
+  {{- with .resources }}
+  resources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+{{- end }}
+{{- end }}
+
+{{/*
+"true" when the database workload runs under the chart's ServiceAccount, whether
+by default or because database.serviceAccountName names it.
+*/}}
+{{- define "password-exchange.migrate.ownServiceAccount" -}}
+{{- $name := .Values.database.serviceAccountName }}
+{{- if or (not $name) (and .Values.serviceAccount.create (eq $name (include "password-exchange.serviceAccountName" .))) }}true{{- end }}
+{{- end }}
+
+{{/*
+"true" when the migration Job needs something that only exists once the release
+is installed: the subchart's Postgres, or the chart's ServiceAccount as the
+proxy's identity.
+*/}}
+{{- define "password-exchange.migrate.postInstall" -}}
+{{- if or (include "password-exchange.database.usesSubchart" .) (and .Values.cloudSqlProxy.enabled .Values.serviceAccount.create (include "password-exchange.migrate.ownServiceAccount" .)) }}true{{- end }}
+{{- end }}
+
+{{- define "password-exchange.migrate.hook" -}}
+{{- eq (include "password-exchange.migrate.postInstall" .) "true" | ternary "post-install,pre-upgrade" "pre-install,pre-upgrade" }}
+{{- end }}
+
+{{/*
 A component Deployment.
-Args: (dict "root" $ "component" name "env" yaml "ports" list "liveness" dict "readiness" dict).
+Args: (dict "root" $ "component" name "env" yaml "ports" list "liveness" dict "readiness" dict),
+plus optional "initContainers" yaml.
 */}}
 {{- define "password-exchange.deployment" -}}
 {{- $root := .root }}
@@ -156,8 +349,9 @@ Args: (dict "root" $ "component" name "env" yaml "ports" list "liveness" dict "r
 {{- $checksums := dict "checksum/config" (.env | sha256sum) }}
 {{- if not $root.Values.secrets.existingSecret }}
 {{- $secretValues := dict }}
+{{- $chartSecret := include "password-exchange.secretName" $root }}
 {{- range (.env | fromYamlArray) }}
-{{- if .valueFrom }}
+{{- if and .valueFrom (eq (dig "valueFrom" "secretKeyRef" "name" "" .) $chartSecret) }}
 {{- $key := .valueFrom.secretKeyRef.key }}
 {{- $_ := set $secretValues $key (index ($root.Values.secrets.values | default dict) $key | default "") }}
 {{- end }}
@@ -202,6 +396,10 @@ spec:
       {{- with $root.Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .initContainers }}
+      initContainers:
+        {{- . | nindent 8 }}
       {{- end }}
       containers:
         - name: {{ $c.containerName | default .component }}

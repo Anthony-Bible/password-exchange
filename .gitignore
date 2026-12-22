@@ -30,3 +30,6 @@ deploy/terraform/.terraform/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Downloaded by `helm dependency build`
+charts/password-exchange/charts/

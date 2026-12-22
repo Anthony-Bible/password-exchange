@@ -1,0 +1,214 @@
+suite: migrations
+templates:
+  - templates/database.deployment.yaml
+  - templates/migrate-job.yaml
+  - templates/migrate-secret.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+tests:
+  - it: runs a hook Job by default
+    template: templates/migrate-job.yaml
+    asserts:
+      - isKind:
+          of: Job
+      - equal:
+          path: metadata.name
+          value: rel-password-exchange-migrate
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: pre-install,pre-upgrade
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "0"
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded
+      - equal:
+          path: spec.backoffLimit
+          value: 2
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 300
+      - equal:
+          path: spec.template.spec.restartPolicy
+          value: Never
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [database, migrate, up]
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/anthony-bible/password-exchange:0.0.0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBHOST, value: pg}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBMAXOPENCONNS, value: "1"}
+      - notExists:
+          path: spec.template.spec.initContainers
+      # The chart ServiceAccount does not exist yet at pre-install.
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: default
+
+  - it: stays out of the database Service selector
+    template: templates/migrate-job.yaml
+    asserts:
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/component"]
+          value: migrate
+
+  - it: turns automigrate off in hook mode
+    template: templates/database.deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_AUTOMIGRATE, value: "false"}
+
+  - it: migrates at startup without a Job
+    set:
+      database.migrations.mode: startup
+    asserts:
+      - template: templates/migrate-job.yaml
+        hasDocuments:
+          count: 0
+      - template: templates/migrate-secret.yaml
+        hasDocuments:
+          count: 0
+      - template: templates/database.deployment.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_AUTOMIGRATE, value: "true"}
+
+  - it: does neither in none mode
+    set:
+      database.migrations.mode: none
+    asserts:
+      - template: templates/migrate-job.yaml
+        hasDocuments:
+          count: 0
+      - template: templates/database.deployment.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_AUTOMIGRATE, value: "false"}
+
+  - it: passes annotations, backoff and deadline through
+    template: templates/migrate-job.yaml
+    set:
+      database.migrations.job.annotations: {argocd.argoproj.io/hook: PreSync}
+      database.migrations.backoffLimit: 5
+      database.migrations.activeDeadlineSeconds: 60
+    asserts:
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook"]
+          value: PreSync
+      - equal:
+          path: spec.backoffLimit
+          value: 5
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 60
+
+  - it: carries the database pod annotations, e.g. for a service mesh
+    template: templates/migrate-job.yaml
+    set:
+      database.podAnnotations: {linkerd.io/inject: enabled}
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations["linkerd.io/inject"]
+          value: enabled
+
+  - it: gives the Job its own hook copy of the chart Secret
+    template: templates/migrate-secret.yaml
+    asserts:
+      - isKind:
+          of: Secret
+      - equal:
+          path: metadata.name
+          value: rel-password-exchange-migrate
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: pre-install,pre-upgrade
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-5"
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded
+      - equal:
+          path: stringData
+          value:
+            PASSWORDEXCHANGE_DBUSER: db-user
+            PASSWORDEXCHANGE_DBPASS: db-pass
+
+  - it: points the Job at the hook copy
+    template: templates/migrate-job.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBPASS
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange-migrate, key: PASSWORDEXCHANGE_DBPASS}
+
+  - it: needs no copy with a Secret you manage
+    set:
+      secrets.existingSecret: foo
+    asserts:
+      - template: templates/migrate-secret.yaml
+        hasDocuments:
+          count: 0
+      - template: templates/migrate-job.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBPASS
+            valueFrom:
+              secretKeyRef: {name: foo, key: PASSWORDEXCHANGE_DBPASS}
+
+  - it: rejects an unknown mode
+    set:
+      database.migrations.mode: sometimes
+    asserts:
+      - template: templates/database.deployment.yaml
+        failedTemplate:
+          errorPattern: mode
+
+  - it: does not expect the chart's own ServiceAccount before install, even when named
+    template: templates/migrate-job.yaml
+    set:
+      database.serviceAccountName: rel-password-exchange
+    asserts:
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: default
+
+  - it: runs after install when the proxy needs the chart's ServiceAccount by name
+    template: templates/migrate-job.yaml
+    set:
+      database.external.host: ""
+      database.serviceAccountName: rel-password-exchange
+      cloudSqlProxy.enabled: true
+      cloudSqlProxy.instanceConnectionName: a:b:c
+    capabilities:
+      majorVersion: 1
+      minorVersion: 31
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,pre-upgrade
+
+  - it: treats a null setting as unset
+    template: templates/database.deployment.yaml
+    set:
+      database.external.port: null
+      database.external.sslmode: null
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBPORT, value: "5432"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBSSLMODE, value: disable}

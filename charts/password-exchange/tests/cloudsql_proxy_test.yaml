@@ -1,0 +1,121 @@
+suite: cloud sql proxy
+templates:
+  - templates/database.deployment.yaml
+  - templates/migrate-job.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+set:
+  cloudSqlProxy.enabled: true
+  cloudSqlProxy.instanceConnectionName: proj:region:inst
+tests:
+  - it: adds the native sidecar to every database workload
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: cloud-sql-proxy
+      - equal:
+          path: spec.template.spec.initContainers[0].restartPolicy
+          value: Always
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.22.0
+      - equal:
+          path: spec.template.spec.initContainers[0].args
+          value:
+            - --structured-logs
+            - --port=5432
+            - --health-check
+            - --http-address=0.0.0.0
+            - --http-port=9801
+            - proj:region:inst
+      - equal:
+          path: spec.template.spec.initContainers[0].startupProbe
+          value:
+            httpGet: {path: /startup, port: 9801}
+            periodSeconds: 1
+            failureThreshold: 60
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext
+          value: {runAsNonRoot: true, allowPrivilegeEscalation: false}
+      - equal:
+          path: spec.template.spec.initContainers[0].resources
+          value:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 128Mi}
+
+  - it: points the app at loopback without TLS, whatever external says
+    set:
+      database.external.host: ignored.example.com
+      database.external.port: 6000
+      database.external.sslmode: require
+      cloudSqlProxy.port: 5433
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBHOST, value: 127.0.0.1}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBPORT, value: "5433"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBSSLMODE, value: disable}
+
+  - it: passes extra arguments before the instance
+    set:
+      cloudSqlProxy.extraArgs: [--private-ip]
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].args[5]
+          value: --private-ip
+      - equal:
+          path: spec.template.spec.initContainers[0].args[6]
+          value: proj:region:inst
+
+  - it: needs no external host
+    set:
+      database.external.host: ""
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBHOST, value: 127.0.0.1}
+
+  - it: fails without an instance
+    set:
+      cloudSqlProxy.instanceConnectionName: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: instanceConnectionName
+
+  - it: fails before Kubernetes 1.29
+    template: templates/migrate-job.yaml
+    capabilities:
+      majorVersion: 1
+      minorVersion: 28
+    asserts:
+      - failedTemplate:
+          errorPattern: "1.29"
+
+  - it: runs the Job after install when it needs the chart ServiceAccount
+    template: templates/migrate-job.yaml
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,pre-upgrade
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: rel-password-exchange
+
+  - it: keeps the Job before install with a ServiceAccount you manage
+    template: templates/migrate-job.yaml
+    set:
+      serviceAccount.create: false
+      serviceAccount.name: mine
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: pre-install,pre-upgrade
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: mine
