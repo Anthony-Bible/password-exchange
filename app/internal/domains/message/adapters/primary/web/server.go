@@ -24,6 +24,8 @@ type WebServer struct {
 	storageService    secondary.StorageServicePort
 	fileHandler       *api.FileAPIHandler
 	router            *gin.Engine
+	// notificationsDisabled mirrors the service setting of the same name.
+	notificationsDisabled bool
 }
 
 // NewWebServer creates a new web server. The encryption and storage ports are
@@ -71,6 +73,14 @@ func (s *WebServer) WithFileHandler(fileHandler *api.FileAPIHandler) *WebServer 
 	return s
 }
 
+// WithNotificationsDisabled hides the email controls and refuses email
+// notification requests. Call it before SetupRoutes.
+func (s *WebServer) WithNotificationsDisabled() *WebServer {
+	s.notificationsDisabled = true
+	s.messageHandler.notificationsDisabled = true
+	return s
+}
+
 // SetupRoutes configures the HTTP routes.
 func (s *WebServer) SetupRoutes() {
 	// Setup API routes directly on the main router
@@ -109,6 +119,9 @@ func (s *WebServer) setupAPIRoutes() {
 	// Create API handler directly with the message service plus the two
 	// secondary ports that /readyz needs to probe.
 	apiHandler := api.NewMessageAPIHandler(s.messageService, s.encryptionService, s.storageService)
+	if s.notificationsDisabled {
+		apiHandler.WithNotificationsDisabled()
+	}
 
 	// Process-alive and dependency-aware probes live on the root, not under
 	// /api/v1 — k8s probe paths shouldn't be versioned alongside the public

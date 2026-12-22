@@ -60,7 +60,12 @@ func (conf Config) startHexagonalServer() {
 	}
 	defer storageClient.Close()
 
-	// Create notification publisher
+	notificationsEnabled, err := config.ResolveNotificationsEnabled(viperLookup)
+	if err != nil {
+		logging.Fatal().Err(err).Msg("Invalid notification configuration")
+	}
+
+	// Create the notification adapter; the broker is only dialled when enabled
 	notificationConfig := rabbitMQAdapter.NotificationConfig{
 		Host:      conf.RabHost,
 		Port:      conf.RabPort,
@@ -69,11 +74,12 @@ func (conf Config) startHexagonalServer() {
 		QueueName: conf.RabQName,
 	}
 
-	notificationPublisher, err := rabbitMQAdapter.NewNotificationPublisher(notificationConfig)
+	notificationService, closeNotificationService, err := newNotificationService(
+		notificationsEnabled, notificationConfig, dialRabbitMQ)
 	if err != nil {
 		logging.Fatal().Err(err).Msg("Failed to create notification publisher")
 	}
-	defer notificationPublisher.Close()
+	defer closeNotificationService()
 
 	// Create other secondary adapters
 	passwordHasher := bcryptAdapter.NewPasswordHasher(11)
@@ -92,7 +98,7 @@ func (conf Config) startHexagonalServer() {
 	messageService := messageDomain.NewMessageService(
 		encryptionClient,
 		storageClient,
-		notificationPublisher,
+		notificationService,
 		passwordHasher,
 		urlBuilder,
 		turnstileValidator,
@@ -149,6 +155,12 @@ func (conf Config) startHexagonalServer() {
 	// are also handed in directly so the /readyz probe can call HealthCheck
 	// on them without re-routing through the message service.
 	webServer := webAdapter.NewWebServer(messageService, encryptionClient, storageClient).WithFileHandler(fileHandler)
+
+	if !notificationsEnabled {
+		logging.Info().Msg("Email notifications are disabled")
+		messageService.WithNotificationsDisabled()
+		webServer.WithNotificationsDisabled()
+	}
 
 	// Start the server
 	logging.Info().Msg("Starting message service with hexagonal architecture")

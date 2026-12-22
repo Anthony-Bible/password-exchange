@@ -23,6 +23,8 @@ type MessageService struct {
 	logger              secondary.LoggerPort
 	config              secondary.ConfigPort
 	validation          secondary.ValidationPort
+	// notificationsDisabled rejects every request for an email notification.
+	notificationsDisabled bool
 }
 
 // NewMessageService creates a new message service.
@@ -50,6 +52,13 @@ func NewMessageService(
 	}
 }
 
+// WithNotificationsDisabled makes the service reject email notification
+// requests with ErrNotificationsDisabled.
+func (s *MessageService) WithNotificationsDisabled() *MessageService {
+	s.notificationsDisabled = true
+	return s
+}
+
 // SubmitMessage handles the submission of a new encrypted message.
 func (s *MessageService) SubmitMessage(
 	ctx context.Context,
@@ -58,6 +67,10 @@ func (s *MessageService) SubmitMessage(
 	s.logger.Info().
 		Str("senderEmail", s.validation.SanitizeEmailForLogging(req.SenderEmail)).
 		Msg("Processing message submission")
+
+	if req.SendNotification && s.notificationsDisabled {
+		return nil, ErrNotificationsDisabled
+	}
 
 	// Validate the request
 	if err := s.validateSubmissionRequest(req); err != nil {
@@ -366,6 +379,10 @@ func (s *MessageService) NotifyMessage(ctx context.Context, req MessageNotifyReq
 	s.logger.Info().
 		Str("messageId", req.MessageID).
 		Msg("Processing deferred message notification")
+
+	if s.notificationsDisabled {
+		return ErrNotificationsDisabled
+	}
 
 	if strings.TrimSpace(req.ShareURL) == "" {
 		return fmt.Errorf("%w: shareURL is required", ErrInvalidMessageRequest)

@@ -15,6 +15,7 @@
             </div>
             {{ end }}
 
+            {{- if not .NotificationsDisabled }}
             <!-- Email Distribution Toggle -->
             <div class="section-group">
                 <div class="d-flex align-items-center justify-content-between">
@@ -98,6 +99,7 @@
                     </div>
                 </div>
             </div>
+            {{- end }}
 
             <!-- Passphrase (always visible) -->
             <div class="section-group">
@@ -200,6 +202,7 @@
                 </div>
             </div>
 
+            {{- if not .NotificationsDisabled }}
             <!-- Recipient Information (shown when email enabled) -->
             <div id="recipient-section" class="section-group">
                 <h5 class="section-title">Recipient Information</h5>
@@ -268,6 +271,7 @@
                     </div>
                 </div>
             </div>
+            {{- end }}
 
             <!-- Message Content -->
             <div class="section-group">
@@ -379,6 +383,7 @@
                 </div>
             </div>
 
+            {{- if not .NotificationsDisabled }}
             <!-- Cloudflare Turnstile -->
             <div id="turnstile-section" class="section-group">
                 <h5 class="section-title">Security Verification</h5>
@@ -396,6 +401,7 @@
                     </div>
                 </div>
             </div>
+            {{- end }}
 
             <!-- Submit Button -->
             <div class="row">
@@ -415,7 +421,7 @@
         <div class="row mt-4">
             <div class="col-12">
                 <p class="text-muted small">
-                    <strong>*</strong> Required fields when email notification is enabled
+                    <strong>*</strong> Required fields{{ if not .NotificationsDisabled }} when email notification is enabled{{ end }}
                 </p>
             </div>
         </div>
@@ -677,7 +683,7 @@ let turnstileToken = null;
 function onTurnstileSuccess(token) {
     turnstileToken = token;
     // Only enable submit button if email notifications are enabled (requiring Turnstile)
-    const emailEnabled = document.getElementById('enableEmail').checked;
+    const emailEnabled = document.getElementById('enableEmail')?.checked;
     if (emailEnabled) {
         document.getElementById('submit-button').disabled = false;
     }
@@ -687,7 +693,7 @@ function onTurnstileSuccess(token) {
 function onTurnstileError() {
     turnstileToken = null;
     // Only disable submit button if email notifications are enabled (requiring Turnstile)
-    const emailEnabled = document.getElementById('enableEmail').checked;
+    const emailEnabled = document.getElementById('enableEmail')?.checked;
     if (emailEnabled) {
         document.getElementById('submit-button').disabled = true;
     }
@@ -698,7 +704,7 @@ function onTurnstileError() {
 function onTurnstileExpired() {
     turnstileToken = null;
     // Only disable submit button if email notifications are enabled (requiring Turnstile)
-    const emailEnabled = document.getElementById('enableEmail').checked;
+    const emailEnabled = document.getElementById('enableEmail')?.checked;
     if (emailEnabled) {
         document.getElementById('submit-button').disabled = true;
     }
@@ -722,9 +728,12 @@ document.addEventListener('DOMContentLoaded', function() {
     const now = new Date();
     const questionIndex = now.getHours() % antispamQuestions.length;
     
-    // Set the question and question ID
-    document.getElementById('antispam-question').textContent = antispamQuestions[questionIndex];
-    document.getElementById('question-id').value = questionIndex;
+    // Set the question and question ID (absent when notifications are disabled)
+    const antispamQuestion = document.getElementById('antispam-question');
+    if (antispamQuestion) {
+        antispamQuestion.textContent = antispamQuestions[questionIndex];
+        document.getElementById('question-id').value = questionIndex;
+    }
     const form = document.getElementById('password-form');
     const emailToggle = document.getElementById('enableEmail');
     const senderSection = document.getElementById('sender-section');
@@ -756,6 +765,11 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // Handle email toggle
     function updateEmailDependentFields() {
+        // Notifications are disabled: there is nothing to show, hide or require.
+        if (!emailToggle) {
+            document.getElementById('submit-button').disabled = false;
+            return;
+        }
         const emailEnabled = emailToggle.checked;
         const submitButton = document.getElementById('submit-button');
         
@@ -807,7 +821,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     
     // Email toggle event listener
-    emailToggle.addEventListener('change', updateEmailDependentFields);
+    emailToggle?.addEventListener('change', updateEmailDependentFields);
     
     // Initialize on page load
     updateEmailDependentFields();
@@ -860,7 +874,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         // Validate Turnstile token (only required when email notifications are enabled)
-        const emailEnabled = emailToggle.checked;
+        const emailEnabled = Boolean(emailToggle?.checked);
         if (emailEnabled && !turnstileToken) {
             document.getElementById('turnstile-error').textContent = 'Please complete the security verification.';
             document.getElementById('turnstile-error').style.display = 'block';
@@ -888,7 +902,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // Notification is always deferred: we submit with sendNotification:false so
             // we can build the complete finalShareURL (including file-download fragments)
             // before calling /notify. Turnstile is validated at the notify step instead.
-            const emailEnabled = emailToggle.checked;
+            const emailEnabled = Boolean(emailToggle?.checked);
             const originalContent = document.getElementById('form_message').value.trim();
             const payload = {
                 content: originalContent,

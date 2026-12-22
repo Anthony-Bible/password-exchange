@@ -39,6 +39,10 @@ var (
 	// ErrNotificationFailed indicates notification sending failed
 	ErrNotificationFailed = errors.New("notification sending failed")
 
+	// ErrNotificationsDisabled indicates an email notification was requested
+	// while notifications are switched off
+	ErrNotificationsDisabled = errors.New("email notifications are disabled")
+
 	// ErrTemplateRenderFailed indicates template rendering failed
 	ErrTemplateRenderFailed = errors.New("template rendering failed")
 )

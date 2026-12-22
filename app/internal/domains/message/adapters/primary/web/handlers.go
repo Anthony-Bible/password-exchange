@@ -21,6 +21,8 @@ import (
 // MessageHandler handles HTTP requests for message operations
 type MessageHandler struct {
 	messageService primary.MessageServicePort
+	// notificationsDisabled hides the email controls on the home page.
+	notificationsDisabled bool
 }
 
 const (
@@ -48,6 +50,11 @@ func (h *MessageHandler) SubmitMessage(c *gin.Context) {
 	ctx := c.Request.Context()
 
 	logging.Info().Msg("Processing message submission request")
+
+	if h.notificationsDisabled && c.PostForm("enableEmail") != "" {
+		h.renderErrorWithField(c, "Email notifications are disabled on this server", "Email")
+		return
+	}
 
 	// Parse max view count
 	maxViewCount := 0
@@ -254,8 +261,9 @@ func (h *MessageHandler) Home(c *gin.Context) {
 	c.Writer.Header().Add("Link", `</.well-known/api-catalog>; rel="api-catalog"`)
 	c.Writer.Header().Add("Link", `</api/v1/docs/index.html>; rel="service-doc"`)
 	data := gin.H{
-		"Title":               "Password Exchange",
-		"DefaultMaxViewCount": h.messageService.GetDefaultMaxViewCount(),
+		"Title":                 "Password Exchange",
+		"DefaultMaxViewCount":   h.messageService.GetDefaultMaxViewCount(),
+		"NotificationsDisabled": h.notificationsDisabled,
 	}
 	h.renderHTMLOrMarkdown(c, http.StatusOK, "home.html", data, nil)
 }
@@ -296,9 +304,10 @@ func (h *MessageHandler) renderError(c *gin.Context, message string, err error) 
 	logging.Error().Err(err).Str("message", message).Msg("Rendering error page")
 
 	data := gin.H{
-		"Title":               "Error - Password Exchange",
-		"Errors":              map[string]string{"general": message},
-		"DefaultMaxViewCount": h.messageService.GetDefaultMaxViewCount(),
+		"Title":                 "Error - Password Exchange",
+		"Errors":                map[string]string{"general": message},
+		"DefaultMaxViewCount":   h.messageService.GetDefaultMaxViewCount(),
+		"NotificationsDisabled": h.notificationsDisabled,
 	}
 
 	h.renderHTMLOrMarkdown(c, http.StatusInternalServerError, "home.html", data, nil)
@@ -308,9 +317,10 @@ func (h *MessageHandler) renderErrorWithField(c *gin.Context, message string, fi
 	logging.Error().Str("message", message).Str("field", field).Msg("Rendering validation error page")
 
 	data := gin.H{
-		"Title":               "Password Exchange",
-		"Errors":              map[string]string{field: message},
-		"DefaultMaxViewCount": h.messageService.GetDefaultMaxViewCount(),
+		"Title":                 "Password Exchange",
+		"Errors":                map[string]string{field: message},
+		"DefaultMaxViewCount":   h.messageService.GetDefaultMaxViewCount(),
+		"NotificationsDisabled": h.notificationsDisabled,
 	}
 
 	h.renderHTMLOrMarkdown(c, http.StatusBadRequest, "home.html", data, nil)
