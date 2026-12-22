@@ -98,19 +98,29 @@ func (r *ReminderConfig) WithDefaults() {
 }
 
 type PassConfig struct {
-	EmailHost              string `mapstructure:"emailhost"`
-	EmailUser              string `mapstructure:"emailuser"`
-	EmailPass              string `mapstructure:"emailpass"`
-	EmailFrom              string `mapstructure:"emailfrom"`
-	RabHost                string `mapstructure:"rabhost"`
-	RabUser                string `mapstructure:"rabuser"`
-	RabPass                string `mapstructure:"rabpass"`
-	RabQName               string `mapstructure:"rabqname"`
-	DbDriver               string `mapstructure:"dbdriver"`
-	DbHost                 string `mapstructure:"dbhost"`
-	DbUser                 string `mapstructure:"dbuser"`
-	DbPass                 string `mapstructure:"dbpass"`
-	DbName                 string `mapstructure:"dbname"`
+	EmailHost string `mapstructure:"emailhost"`
+	EmailUser string `mapstructure:"emailuser"`
+	EmailPass string `mapstructure:"emailpass"`
+	EmailFrom string `mapstructure:"emailfrom"`
+	RabHost   string `mapstructure:"rabhost"`
+	RabUser   string `mapstructure:"rabuser"`
+	RabPass   string `mapstructure:"rabpass"`
+	RabQName  string `mapstructure:"rabqname"`
+	DbDriver  string `mapstructure:"dbdriver"`
+	DbHost    string `mapstructure:"dbhost"`
+	DbUser    string `mapstructure:"dbuser"`
+	DbPass    string `mapstructure:"dbpass"`
+	DbName    string `mapstructure:"dbname"`
+	// EncryptionService is the encryption service address; ":50051" is added if it has no port.
+	EncryptionService string `mapstructure:"encryptionservice"`
+	// DatabaseService is the database service address, used as given.
+	DatabaseService string `mapstructure:"databaseservice"`
+	// Host is the bare public hostname of the site, without a scheme.
+	Host string `mapstructure:"host"`
+
+	// The phase-keyed fields below are deprecated in favour of EncryptionService,
+	// DatabaseService and Host, and are only used when those are unset. They go
+	// away once existing deployments have moved to the new keys (#621).
 	ProdHost               string `mapstructure:"prodhost"`
 	DevHost                string `mapstructure:"devhost"`
 	EncryptionProdService  string `mapstructure:"encryptionprodservice"`
