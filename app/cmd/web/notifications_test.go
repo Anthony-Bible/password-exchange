@@ -53,11 +53,21 @@ func TestNewNotificationService_EnabledUsesPublisherAndClosesIt(t *testing.T) {
 	assert.True(t, fake.closed)
 }
 
-func TestNewNotificationService_EnabledPropagatesDialError(t *testing.T) {
-	dialErr := errors.New("connection refused")
+func TestNewNotificationService_EnabledPropagatesConfigError(t *testing.T) {
+	configErr := errors.New("invalid broker port")
 
 	_, _, err := newNotificationService(true, rabbitMQAdapter.NotificationConfig{},
-		func(rabbitMQAdapter.NotificationConfig) (publisher, error) { return nil, dialErr })
+		func(rabbitMQAdapter.NotificationConfig) (publisher, error) { return nil, configErr })
 
-	assert.ErrorIs(t, err, dialErr)
+	assert.ErrorIs(t, err, configErr)
+}
+
+func TestNewNotificationService_UnreachableBrokerDoesNotStopStartup(t *testing.T) {
+	cfg := rabbitMQAdapter.NotificationConfig{Host: "unreachable.invalid", Port: 5672, User: "u", Password: "p", QueueName: "q"}
+
+	svc, closeSvc, err := newNotificationService(true, cfg, dialRabbitMQ)
+
+	require.NoError(t, err)
+	defer closeSvc()
+	assert.NotNil(t, svc)
 }
