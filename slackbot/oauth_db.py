@@ -5,7 +5,9 @@ be unset or "postgres"; any other value is rejected with a ValueError.
 PASSWORDEXCHANGE_DBHOST and PASSWORDEXCHANGE_DBPORT (default 5432) locate the
 server, and credentials come from the OAUTHDB_* variables. OAUTHDB_SSLMODE may be
 disable, require, verify-ca or verify-full; when unset or empty the URL carries no
-sslmode and libpq's own default applies. Pool size is capped by
+sslmode and libpq's own default applies. verify-ca and verify-full also need a CA
+file: point PGSSLROOTCERT at one (libpq does not use the system store by default).
+Pool size is capped by
 OAUTHDB_POOL_SIZE (default 1) and OAUTHDB_MAX_OVERFLOW (default 0).
 """
 from sqlalchemy import create_engine

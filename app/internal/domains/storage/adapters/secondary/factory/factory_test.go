@@ -125,7 +125,10 @@ func TestPostgresRepository_SSLModeControlsWhetherTLSIsRequested(t *testing.T) {
 			pc := config.PassConfig{DbHost: "127.0.0.1", DbPort: port, DbUser: "u", DbPass: "p", DbName: "d", DbSSLMode: mode}
 			repo, err := NewMessageRepository("postgres", DatabaseConfigFromPass(pc), logtest.NewNoop(), noopValidator{})
 			require.NoError(t, err)
-			assert.Error(t, repo.(interface{ Connect() error }).Connect())
+			t.Cleanup(func() { _ = repo.Close() })
+			connector, ok := repo.(interface{ Connect() error })
+			require.True(t, ok)
+			assert.Error(t, connector.Connect())
 
 			select {
 			case got := <-code:
