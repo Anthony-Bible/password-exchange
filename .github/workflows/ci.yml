@@ -20,6 +20,7 @@ jobs:
     outputs:
       version: ${{ steps.vars.outputs.VERSION }}
       phase: ${{ steps.vars.outputs.PHASE }}
+      app_version: ${{ steps.vars.outputs.APP_VERSION }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,6 +37,8 @@ jobs:
           fi
           echo "VERSION=${VERSION_VAL}" >> $GITHUB_OUTPUT
           echo "PHASE=${PHASE_VAL}" >> $GITHUB_OUTPUT
+          # v1.2.3 -> 1.2.3; a short SHA never starts with "v".
+          echo "APP_VERSION=${VERSION_VAL#v}" >> $GITHUB_OUTPUT
 
   test:
     runs-on: ubuntu-24.04
@@ -58,39 +61,19 @@ jobs:
         run: go test -tags=integration ./...
 
   build_main_image:
-    runs-on: ubuntu-24.04
+    needs: [determine_version, test]
     permissions:
       contents: read
       packages: write
-    needs: [determine_version, test]
-    outputs:
-      main_image_digest: ${{ steps.build-and-push-main.outputs.digest }}
-    env:
-      VERSION: ${{ needs.determine_version.outputs.version }}
-      PHASE: ${{ needs.determine_version.outputs.phase }}
-    steps:
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/checkout@v4
-      - name: Setup Buildx
-        uses: docker/setup-buildx-action@v3
-      - name: Build and push main Docker image
-        uses: docker/build-push-action@v6
-        id: build-and-push-main
-        env:
-          SOURCE_DATE_EPOCH: 0
-        with:
-          context: .
-          push: true
-          tags: ghcr.io/anthony-bible/passwordexchange-container-${{ env.PHASE }}:${{ env.VERSION }}
-          build-args: |
-            VERSION=${{ env.VERSION }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+    uses: ./.github/workflows/build-image.yml
+    with:
+      component: app
+      image: ghcr.io/anthony-bible/password-exchange
+      legacy_image: ghcr.io/anthony-bible/passwordexchange-container-${{ needs.determine_version.outputs.phase }}
+      legacy_tag: ${{ needs.determine_version.outputs.version }}
+      app_version: ${{ needs.determine_version.outputs.app_version }}
+      context: .
+      file: ./Dockerfile
 
   test_slackbot:
     runs-on: ubuntu-24.04
@@ -107,99 +90,49 @@ jobs:
         run: pytest slackbot/tests
 
   build_slackbot_image:
-    runs-on: ubuntu-24.04
+    needs: [determine_version, test, test_slackbot]
     permissions:
       contents: read
       packages: write
-    needs: [determine_version, test, test_slackbot]
-    outputs:
-      slackbot_image_digest: ${{ steps.build-and-push-slackbot.outputs.digest }}
-    env:
-      VERSION: ${{ needs.determine_version.outputs.version }}
-      PHASE: ${{ needs.determine_version.outputs.phase }}
-    steps:
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/checkout@v4
-      - name: Setup Buildx
-        uses: docker/setup-buildx-action@v3
-      - name: Build and push slackbot Docker image
-        uses: docker/build-push-action@v6
-        env:
-          SOURCE_DATE_EPOCH: 0
-        id: build-and-push-slackbot
-        with:
-          context: .  # Changed from ./slackbot to .
-          file: ./slackbot/Dockerfile
-          push: true
-          tags: ghcr.io/anthony-bible/passwordexchange-slackbot-${{ env.PHASE }}:${{ env.VERSION }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+    uses: ./.github/workflows/build-image.yml
+    with:
+      component: slackbot
+      image: ghcr.io/anthony-bible/password-exchange-slackbot
+      legacy_image: ghcr.io/anthony-bible/passwordexchange-slackbot-${{ needs.determine_version.outputs.phase }}
+      legacy_tag: ${{ needs.determine_version.outputs.version }}
+      app_version: ${{ needs.determine_version.outputs.app_version }}
+      context: .
+      file: ./slackbot/Dockerfile
 
   build_e2e_image:
-    runs-on: ubuntu-24.04
+    needs: [determine_version, test]
     permissions:
       contents: read
       packages: write
-    needs: [determine_version, test]
-    env:
-      VERSION: ${{ needs.determine_version.outputs.version }}
-      PHASE: ${{ needs.determine_version.outputs.phase }}
-    steps:
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/checkout@v4
-      - name: Setup Buildx
-        uses: docker/setup-buildx-action@v3
-      - name: Build and push e2e Docker image
-        uses: docker/build-push-action@v6
-        env:
-          SOURCE_DATE_EPOCH: 0
-        with:
-          context: ./e2e
-          push: true
-          tags: ghcr.io/anthony-bible/passwordexchange-e2e-${{ env.PHASE }}:${{ env.VERSION }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+    uses: ./.github/workflows/build-image.yml
+    with:
+      component: e2e
+      image: ghcr.io/anthony-bible/password-exchange-e2e
+      legacy_image: ghcr.io/anthony-bible/passwordexchange-e2e-${{ needs.determine_version.outputs.phase }}
+      legacy_tag: ${{ needs.determine_version.outputs.version }}
+      app_version: ${{ needs.determine_version.outputs.app_version }}
+      context: ./e2e
+      file: ./e2e/Dockerfile
 
   build_e2e_firefox_image:
-    runs-on: ubuntu-24.04
+    needs: [determine_version, test]
     permissions:
       contents: read
       packages: write
-    needs: [determine_version, test]
-    env:
-      VERSION: ${{ needs.determine_version.outputs.version }}
-      PHASE: ${{ needs.determine_version.outputs.phase }}
-    steps:
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/checkout@v4
-      - name: Setup Buildx
-        uses: docker/setup-buildx-action@v3
-      - name: Build and push e2e Firefox Docker image
-        uses: docker/build-push-action@v6
-        env:
-          SOURCE_DATE_EPOCH: 0
-        with:
-          context: ./e2e
-          file: ./e2e/Dockerfile.firefox
-          push: true
-          tags: ghcr.io/anthony-bible/passwordexchange-e2e-firefox-${{ env.PHASE }}:${{ env.VERSION }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+    uses: ./.github/workflows/build-image.yml
+    with:
+      component: e2e-firefox
+      image: ghcr.io/anthony-bible/password-exchange-e2e-firefox
+      legacy_image: ghcr.io/anthony-bible/passwordexchange-e2e-firefox-${{ needs.determine_version.outputs.phase }}
+      legacy_tag: ${{ needs.determine_version.outputs.version }}
+      app_version: ${{ needs.determine_version.outputs.app_version }}
+      context: ./e2e
+      file: ./e2e/Dockerfile.firefox
 
   render_and_deploy:
     runs-on: ubuntu-24.04
@@ -207,10 +140,20 @@ jobs:
     env:
       VERSION: ${{ needs.determine_version.outputs.version }}
       PHASE: ${{ needs.determine_version.outputs.phase }}
-      MAIN_IMAGE_DIGEST: ${{ needs.build_main_image.outputs.main_image_digest }}
-      SLACKBOT_IMAGE_DIGEST: ${{ needs.build_slackbot_image.outputs.slackbot_image_digest }}
+      MAIN_IMAGE_DIGEST: ${{ needs.build_main_image.outputs.digest }}
+      SLACKBOT_IMAGE_DIGEST: ${{ needs.build_slackbot_image.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
+      # An empty digest would render "image@" and be pushed to the deploy repo.
+      - name: Check image digests
+        if: github.event_name != 'pull_request'
+        run: |
+          for digest in "${MAIN_IMAGE_DIGEST}" "${SLACKBOT_IMAGE_DIGEST}"; do
+            if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::missing or malformed image digest: '${digest}'"
+              exit 1
+            fi
+          done
       - name: Render manifests
         run: |
           mkdir -p build
