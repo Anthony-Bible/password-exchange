@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Anthony-Bible/password-exchange/app/internal/domains/notification/ports/contracts"
+	"github.com/Anthony-Bible/password-exchange/app/internal/shared/amqpurl"
 	"github.com/Anthony-Bible/password-exchange/app/internal/shared/logging"
 	messagepb "github.com/Anthony-Bible/password-exchange/app/pkg/pb/message"
 	"github.com/Anthony-Bible/password-exchange/app/pkg/validation"
@@ -33,11 +34,14 @@ type NotificationConfig struct {
 
 // NewNotificationPublisher creates a new RabbitMQ notification publisher
 func NewNotificationPublisher(config NotificationConfig) (*NotificationPublisher, error) {
-	rabbitURL := fmt.Sprintf("amqp://%s:%s@%s:%d/", config.User, config.Password, config.Host, config.Port)
+	rabbitURL, err := amqpurl.Build(config.User, config.Password, config.Host, config.Port)
+	if err != nil {
+		return nil, err
+	}
 
 	conn, err := amqp.Dial(rabbitURL)
 	if err != nil {
-		logging.Error().Err(err).Str("url", rabbitURL).Msg("Failed to connect to RabbitMQ")
+		logging.Error().Err(err).Str("host", config.Host).Int("port", config.Port).Msg("Failed to connect to RabbitMQ")
 		return nil, fmt.Errorf("failed to connect to RabbitMQ: %w", err)
 	}
 

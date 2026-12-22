@@ -65,7 +65,8 @@ func (conf Config) startHexagonalServer() {
 		logging.Fatal().Err(err).Msg("Invalid notification configuration")
 	}
 
-	// Create the notification adapter; the broker is only dialled when enabled
+	// Create the notification adapter. The broker is dialled on the first
+	// notification, so it need not be up for the web service to start.
 	notificationConfig := rabbitMQAdapter.NotificationConfig{
 		Host:      conf.RabHost,
 		Port:      conf.RabPort,
