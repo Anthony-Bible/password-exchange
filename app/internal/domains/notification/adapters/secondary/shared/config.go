@@ -2,6 +2,7 @@ package shared
 
 import (
 	"log/slog"
+	"strings"
 
 	"github.com/Anthony-Bible/password-exchange/app/internal/domains/notification/adapters/secondary/validation"
 	"github.com/Anthony-Bible/password-exchange/app/internal/domains/notification/ports/secondary"
@@ -25,9 +26,7 @@ type SharedConfigAdapter struct {
 // Returns:
 //   - A ConfigPort implementation using the shared adapter
 func NewSharedConfigAdapter(cfg config.PassConfig) secondary.ConfigPort {
-	if err := config.ValidateHost(cfg.Host); err != nil {
-		logging.Logger.Error("Ignoring invalid host setting", slog.Any("error", err))
-	} else if cfg.Host != "" && cfg.ProdHost != "" {
+	if cfg.Host != "" && cfg.ProdHost != "" {
 		logging.Logger.Warn("Ignoring phase-keyed configuration keys because the un-phased keys are set",
 			slog.Any("ignored_keys", []string{"prodhost"}))
 	}
@@ -60,7 +59,7 @@ func (c *SharedConfigAdapter) GetServerName() string {
 // Uses `host`, then `prodhost`, then the default. A `host` carrying a scheme is skipped.
 func (c *SharedConfigAdapter) GetPasswordExchangeURL() string {
 	if c.config.Host != "" && config.ValidateHost(c.config.Host) == nil {
-		return "https://" + c.config.Host
+		return "https://" + strings.TrimRight(c.config.Host, "/")
 	}
 	if c.config.ProdHost != "" {
 		return "https://" + c.config.ProdHost
@@ -98,10 +97,8 @@ func (c *SharedConfigAdapter) GetReminderMessageContent() string {
 // ValidatePasswordExchangeURL validates the password exchange URL configuration.
 func (c *SharedConfigAdapter) ValidatePasswordExchangeURL() error {
 	if c.config.Host != "" {
-		if err := config.ValidateHost(c.config.Host); err != nil {
-			return err
-		}
-		return c.validator.ValidatePasswordExchangeURL(c.config.Host)
+		// Same rule as the web service, which also allows a port or path.
+		return config.ValidateHost(c.config.Host)
 	}
 	return c.validator.ValidatePasswordExchangeURL(c.config.ProdHost)
 }

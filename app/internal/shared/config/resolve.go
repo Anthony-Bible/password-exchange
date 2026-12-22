@@ -38,6 +38,11 @@ func ValidateHost(host string) error {
 	return nil
 }
 
+// Validate reports settings that must stop a service from starting.
+func (c PassConfig) Validate() error {
+	return ValidateHost(c.Host)
+}
+
 // ResolveServiceAddresses resolves each address from its un-phased key
 // (`encryptionservice`, `databaseservice`, `host`), falling back to the
 // phase-keyed one (`encryption<env>service`, `database<env>service`,

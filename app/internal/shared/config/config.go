@@ -121,6 +121,8 @@ type PassConfig struct {
 	// The phase-keyed fields below are deprecated in favour of EncryptionService,
 	// DatabaseService and Host, and are only used when those are unset. They go
 	// away once existing deployments have moved to the new keys (#621).
+	// The web service uses ProdHost and DevHost verbatim as a whole base URL
+	// ("https://host/"), so their values must not be copied into Host as is.
 	ProdHost               string `mapstructure:"prodhost"`
 	DevHost                string `mapstructure:"devhost"`
 	EncryptionProdService  string `mapstructure:"encryptionprodservice"`
