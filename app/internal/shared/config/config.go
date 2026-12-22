@@ -98,24 +98,42 @@ func (r *ReminderConfig) WithDefaults() {
 }
 
 type PassConfig struct {
-	EmailHost              string `mapstructure:"emailhost"`
-	EmailUser              string `mapstructure:"emailuser"`
-	EmailPass              string `mapstructure:"emailpass"`
-	EmailFrom              string `mapstructure:"emailfrom"`
-	RabHost                string `mapstructure:"rabhost"`
-	RabUser                string `mapstructure:"rabuser"`
-	RabPass                string `mapstructure:"rabpass"`
-	RabQName               string `mapstructure:"rabqname"`
-	DbDriver               string `mapstructure:"dbdriver"`
-	DbHost                 string `mapstructure:"dbhost"`
-	DbUser                 string `mapstructure:"dbuser"`
-	DbPass                 string `mapstructure:"dbpass"`
-	DbName                 string `mapstructure:"dbname"`
-	ProdHost               string `mapstructure:"prodhost"`
-	DevHost                string `mapstructure:"devhost"`
-	EncryptionProdService  string `mapstructure:"encryptionprodservice"`
-	DatabaseProdService    string `mapstructure:"databaseprodservice"`
-	EncryptionDevService   string `mapstructure:"encryptiondevservice"`
+	EmailHost string `mapstructure:"emailhost"`
+	EmailUser string `mapstructure:"emailuser"`
+	EmailPass string `mapstructure:"emailpass"`
+	EmailFrom string `mapstructure:"emailfrom"`
+	RabHost   string `mapstructure:"rabhost"`
+	RabUser   string `mapstructure:"rabuser"`
+	RabPass   string `mapstructure:"rabpass"`
+	RabQName  string `mapstructure:"rabqname"`
+	DbDriver  string `mapstructure:"dbdriver"`
+	DbHost    string `mapstructure:"dbhost"`
+	DbUser    string `mapstructure:"dbuser"`
+	DbPass    string `mapstructure:"dbpass"`
+	DbName    string `mapstructure:"dbname"`
+	// EncryptionService is the encryption service address; ":50051" is added if it has no port.
+	EncryptionService string `mapstructure:"encryptionservice"`
+	// DatabaseService is the database service address, used as given.
+	DatabaseService string `mapstructure:"databaseservice"`
+	// Host is the bare public hostname of the site, without a scheme.
+	Host string `mapstructure:"host"`
+
+	// The phase-keyed fields below are only used when the un-phased ones are
+	// unset, and go away once existing deployments have moved (#621).
+	// The web service uses ProdHost and DevHost verbatim as a whole base URL
+	// ("https://host/"), so their values must not be copied into Host as is.
+
+	// Deprecated: use Host.
+	ProdHost string `mapstructure:"prodhost"`
+	// Deprecated: use Host.
+	DevHost string `mapstructure:"devhost"`
+	// Deprecated: use EncryptionService.
+	EncryptionProdService string `mapstructure:"encryptionprodservice"`
+	// Deprecated: use DatabaseService.
+	DatabaseProdService string `mapstructure:"databaseprodservice"`
+	// Deprecated: use EncryptionService.
+	EncryptionDevService string `mapstructure:"encryptiondevservice"`
+	// Deprecated: use DatabaseService.
 	DatabaseDevService     string `mapstructure:"databasedevservice"`
 	Loglevel               string `mapstructure:"loglevel"`
 	RunningEnvironment     string `mapstructure:"runningenvironment"`

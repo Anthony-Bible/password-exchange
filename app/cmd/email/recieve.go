@@ -24,6 +24,10 @@ func (conf Config) StartProcessing() {
 }
 
 func (conf Config) startHexagonalProcessing() {
+	if err := conf.Validate(); err != nil {
+		logging.Fatal().Err(err).Msg("Invalid configuration")
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 

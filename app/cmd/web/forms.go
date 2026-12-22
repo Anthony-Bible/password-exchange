@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	apiAdapter "github.com/Anthony-Bible/password-exchange/app/internal/domains/message/adapters/primary/api"
@@ -21,7 +20,7 @@ import (
 	"github.com/Anthony-Bible/password-exchange/app/internal/domains/message/ports/secondary"
 	"github.com/Anthony-Bible/password-exchange/app/internal/shared/config"
 	"github.com/Anthony-Bible/password-exchange/app/internal/shared/logging"
-	"github.com/Anthony-Bible/password-exchange/app/internal/shared/validation"
+	"github.com/spf13/viper"
 )
 
 // defaultFileUploadMaxSize is the default maximum permitted file upload size (100 MiB).
@@ -37,17 +36,25 @@ func (conf Config) StartServer() {
 }
 
 func (conf Config) startHexagonalServer() {
-	// Get service endpoints
-	encryptionServiceName, dbServiceName := conf.getServiceNames()
+	// Get service endpoints and the public site URL
+	addresses, err := conf.serviceAddresses(viperLookup)
+	if err != nil {
+		logging.Fatal().Err(err).Msg("Failed to resolve service addresses")
+	}
+	logging.Info().
+		Str("encryptionService", addresses.Encryption).
+		Str("databaseService", addresses.Database).
+		Str("siteURL", addresses.SiteURL).
+		Msg("Resolved service addresses")
 
 	// Create secondary adapters (clients to other services)
-	encryptionClient, err := grpcClients.NewEncryptionClient(encryptionServiceName)
+	encryptionClient, err := grpcClients.NewEncryptionClient(addresses.Encryption)
 	if err != nil {
 		logging.Fatal().Err(err).Msg("Failed to create encryption client")
 	}
 	defer encryptionClient.Close()
 
-	storageClient, err := grpcClients.NewStorageClient(dbServiceName)
+	storageClient, err := grpcClients.NewStorageClient(addresses.Database)
 	if err != nil {
 		logging.Fatal().Err(err).Msg("Failed to create storage client")
 	}
@@ -71,12 +78,7 @@ func (conf Config) startHexagonalServer() {
 	// Create other secondary adapters
 	passwordHasher := bcryptAdapter.NewPasswordHasher(11)
 
-	environment := conf.RunningEnvironment
-	siteHost, err := validation.GetViperVariable(environment + "Host")
-	if err != nil {
-		logging.Fatal().Err(err).Msg("Failed to get site host")
-	}
-	urlBuilder := urlAdapter.NewURLBuilder(siteHost)
+	urlBuilder := urlAdapter.NewURLBuilder(addresses.SiteURL)
 
 	// Create Turnstile validator
 	turnstileValidator := httpAdapter.NewTurnstileValidator(conf.TurnstileSecret)
@@ -168,16 +170,14 @@ func buildUploadStateAdapter(storageClient *grpcClients.StorageClient) (secondar
 	return storageClient.NewUploadStateAdapter(), nil
 }
 
-func (conf Config) getServiceNames() (string, string) {
-	encryptionServiceName, err := validation.GetViperVariable(fmt.Sprintf("Encryption%sService", conf.RunningEnvironment))
-	dbServiceName, err := validation.GetViperVariable(fmt.Sprintf("Database%sService", conf.RunningEnvironment))
-	logging.Debug().Msg(dbServiceName)
+// serviceAddresses resolves the backend addresses and site URL from lookup.
+func (conf Config) serviceAddresses(lookup config.LookupFunc) (config.ServiceAddresses, error) {
+	return config.ResolveServiceAddresses(conf.RunningEnvironment, lookup, logging.Logger)
+}
 
-	encryptionServiceName += ":50051"
-	logging.Debug().Msg(encryptionServiceName)
-
-	if err != nil {
-		logging.Fatal().Err(err).Msg("something went wrong with getting the encryption-service address")
-	}
-	return encryptionServiceName, dbServiceName
+// viperLookup reads a key from viper, which covers the config file and the
+// PASSWORDEXCHANGE_ environment variables.
+func viperLookup(key string) (string, bool) {
+	v := viper.GetString(key)
+	return v, v != ""
 }

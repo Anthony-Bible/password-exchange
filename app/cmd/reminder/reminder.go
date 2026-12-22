@@ -97,6 +97,10 @@ PASSWORDEXCHANGE_REMINDER_INTERVAL: Hours between reminders (1-720, default: 24)
 			return
 		}
 
+		if err := cfg.PassConfig.Validate(); err != nil {
+			logging.Fatal().Err(err).Msg("Invalid configuration")
+		}
+
 		// Convert shared config to notification domain-specific config
 		// This maintains separation between CLI configuration and domain logic
 		reminderConfig := notificationDomain.ReminderConfig{
