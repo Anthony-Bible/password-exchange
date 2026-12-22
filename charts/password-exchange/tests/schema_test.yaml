@@ -97,3 +97,35 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: selector
+
+  # The app turns uploads off without a word when either is missing.
+  - it: rejects object storage without an endpoint
+    set:
+      objectStorage.enabled: true
+      objectStorage.bucket: b
+    asserts:
+      - failedTemplate:
+          errorPattern: endpoint
+
+  - it: rejects object storage without a bucket
+    set:
+      objectStorage.enabled: true
+      objectStorage.endpoint: s3
+    asserts:
+      - failedTemplate:
+          errorPattern: bucket
+
+  # version: 1.0 would silently become "1".
+  - it: rejects a pod label that is not a string
+    set:
+      global.podLabels: {version: 1.0}
+    asserts:
+      - failedTemplate:
+          errorPattern: podLabels
+
+  - it: rejects an annotation that is not a string
+    set:
+      web.annotations: {argocd.argoproj.io/sync-wave: 1}
+    asserts:
+      - failedTemplate:
+          errorPattern: annotations

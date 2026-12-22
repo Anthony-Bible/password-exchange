@@ -412,6 +412,8 @@ tests:
     set:
       secrets.existingSecret: foo
       objectStorage.enabled: true
+      objectStorage.endpoint: s3
+      objectStorage.bucket: b
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env

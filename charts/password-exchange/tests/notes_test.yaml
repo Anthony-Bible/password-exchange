@@ -11,6 +11,13 @@ tests:
       - matchRegexRaw:
           pattern: release history
 
+  - it: says that rotating an existing Secret needs a restart
+    set:
+      secrets.existingSecret: foo
+    asserts:
+      - matchRegexRaw:
+          pattern: rollout restart
+
   - it: does not warn about release history with an existing Secret
     set:
       secrets.existingSecret: foo
