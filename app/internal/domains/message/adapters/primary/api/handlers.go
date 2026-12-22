@@ -33,6 +33,8 @@ type MessageAPIHandler struct {
 	messageService    primary.MessageServicePort
 	encryptionService secondary.EncryptionServicePort
 	storageService    secondary.StorageServicePort
+	// notificationsDisabled mirrors the service setting of the same name.
+	notificationsDisabled bool
 }
 
 // NewMessageAPIHandler creates a new API message handler. The two secondary
@@ -50,6 +52,23 @@ func NewMessageAPIHandler(
 	}
 }
 
+// WithNotificationsDisabled makes the handler refuse email notification
+// requests and report the email features as unavailable.
+func (h *MessageAPIHandler) WithNotificationsDisabled() *MessageAPIHandler {
+	h.notificationsDisabled = true
+	return h
+}
+
+func respondNotificationsDisabled(c *gin.Context) {
+	middleware.JSONErrorResponse(
+		c,
+		http.StatusBadRequest,
+		models.ErrorCodeNotificationsDisabled,
+		"Email notifications are disabled on this server",
+		nil,
+	)
+}
+
 // SubmitMessage handles POST /api/v1/messages
 // @Summary Submit a new message
 // @Description Creates a new encrypted message that can be accessed via a unique URL. Optionally sends email notifications to the recipient.
@@ -58,7 +77,7 @@ func NewMessageAPIHandler(
 // @Produce json
 // @Param request body models.MessageSubmissionRequest true "Message submission request"
 // @Success 201 {object} models.MessageSubmissionResponse "Message successfully created"
-// @Failure 400 {object} models.StandardErrorResponse "Validation error"
+// @Failure 400 {object} models.StandardErrorResponse "Validation error, or notifications_disabled"
 // @Failure 422 {object} models.StandardErrorResponse "Anti-spam verification failed"
 // @Failure 500 {object} models.StandardErrorResponse "Internal server error"
 // @Router /messages [post].
@@ -82,6 +101,13 @@ func (h *MessageAPIHandler) SubmitMessage(c *gin.Context) {
 				"parse_error": err.Error(),
 			},
 		)
+		return
+	}
+
+	// Answer before field validation, so the client is not asked to complete
+	// sender and recipient details for an email that cannot be sent.
+	if req.SendNotification && h.notificationsDisabled {
+		respondNotificationsDisabled(c)
 		return
 	}
 
@@ -132,6 +158,11 @@ func (h *MessageAPIHandler) SubmitMessage(c *gin.Context) {
 			Err(err).
 			Interface("correlation_id", correlationID).
 			Msg("Failed to submit message")
+
+		if errors.Is(err, domain.ErrNotificationsDisabled) {
+			respondNotificationsDisabled(c)
+			return
+		}
 
 		middleware.JSONErrorResponse(
 			c,
@@ -347,7 +378,7 @@ func (h *MessageAPIHandler) DecryptMessage(c *gin.Context) {
 // @Param id path string true "Message ID" format(uuid)
 // @Param request body models.MessageNotifyRequest true "Notify request"
 // @Success 200 {object} models.MessageNotifyResponse "Notification sent"
-// @Failure 400 {object} models.StandardErrorResponse "Validation error"
+// @Failure 400 {object} models.StandardErrorResponse "Validation error, or notifications_disabled"
 // @Failure 404 {object} models.StandardErrorResponse "Message not found"
 // @Failure 500 {object} models.StandardErrorResponse "Internal server error"
 // @Router /messages/{id}/notify [post].
@@ -396,6 +427,11 @@ func (h *MessageAPIHandler) NotifyMessage(c *gin.Context) {
 	ctxWithIP := context.WithValue(ctx, "RemoteIP", remoteIP)
 
 	if err := h.messageService.NotifyMessage(ctxWithIP, domainReq); err != nil {
+		if errors.Is(err, domain.ErrNotificationsDisabled) {
+			respondNotificationsDisabled(c)
+			return
+		}
+
 		logging.Error().
 			Err(err).
 			Str("messageId", messageID).
@@ -573,10 +609,10 @@ func (h *MessageAPIHandler) APIInfo(c *gin.Context) {
 			"info":    "GET /api/v1/info",
 		},
 		Features: map[string]bool{
-			"emailNotifications":   true,
+			"emailNotifications":   !h.notificationsDisabled,
 			"passphraseProtection": true,
 			"antiSpamProtection":   true,
-			"emailReminders":       true,
+			"emailReminders":       !h.notificationsDisabled,
 		},
 	}
 

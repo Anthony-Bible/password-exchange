@@ -52,10 +52,12 @@
                             <i class="fas fa-key text-primary me-2"></i>
                             Optional passphrase protection
                         </li>
+{{- if not .NotificationsDisabled }}
                         <li class="mb-2">
                             <i class="fas fa-bell text-primary me-2"></i>
                             Email reminders for unviewed messages
                         </li>
+{{- end }}
                     </ul>
                 </div>
             </div>

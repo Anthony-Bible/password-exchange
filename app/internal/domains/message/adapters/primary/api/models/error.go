@@ -53,4 +53,5 @@ const (
 	ErrorCodeServiceUnavailable    = "service_unavailable"
 	ErrorCodeTimeout               = "request_timeout"
 	ErrorCodeSessionExpired        = "session_expired"
+	ErrorCodeNotificationsDisabled = "notifications_disabled"
 )
