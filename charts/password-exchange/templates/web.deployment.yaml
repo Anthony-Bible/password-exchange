@@ -1,0 +1,31 @@
+{{- if .Values.web.enabled }}
+{{- $secretName := include "password-exchange.secretName" . }}
+{{- $env := include "password-exchange.web.env" . }}
+{{- include "password-exchange.deployment" (dict
+  "root" .
+  "component" "web"
+  "env" $env
+  "ports" (list (dict "name" "http" "containerPort" 8080))
+  "liveness" (include "password-exchange.liveness" (dict "httpGet" (dict "path" "/livez" "port" 8080)) | fromYaml)
+  "readiness" (include "password-exchange.readiness" (dict "httpGet" (dict "path" "/readyz" "port" 8080)) | fromYaml)
+) }}
+{{- end }}
+
+{{- define "password-exchange.web.env" }}
+{{- $secretName := include "password-exchange.secretName" . }}
+{{- include "password-exchange.commonEnv" . }}
+{{- include "password-exchange.env" (list "HOST" (include "password-exchange.host" .)) }}
+{{- include "password-exchange.env" (list "ENCRYPTIONSERVICE" (printf "%s:%d" (include "password-exchange.serviceName" (dict "root" . "component" "encryption")) (int .Values.encryption.service.port))) }}
+{{- include "password-exchange.env" (list "DATABASESERVICE" (printf "%s:%d" (include "password-exchange.serviceName" (dict "root" . "component" "database")) (int .Values.database.service.port))) }}
+{{- include "password-exchange.secretEnv" (dict "name" "TURNSTILE_SECRET" "secretName" $secretName "key" .Values.config.turnstileSecretKey "optional" true) }}
+{{- include "password-exchange.env" (list "DEFAULTMAXVIEWCOUNT" (int64 .Values.config.defaultMaxViewCount)) }}
+{{- include "password-exchange.env" (list "FILEUPLOADMAXSIZE" (int64 .Values.config.fileUploadMaxSize)) }}
+{{- if .Values.objectStorage.enabled }}
+{{- include "password-exchange.env" (list "OBJECTSTORAGEENDPOINT" .Values.objectStorage.endpoint) }}
+{{- include "password-exchange.secretEnv" (dict "name" "OBJECTSTORAGEACCESSKEY" "secretName" $secretName) }}
+{{- include "password-exchange.secretEnv" (dict "name" "OBJECTSTORAGESECRETKEY" "secretName" $secretName) }}
+{{- include "password-exchange.env" (list "OBJECTSTORAGEBUCKET" .Values.objectStorage.bucket) }}
+{{- include "password-exchange.env" (list "OBJECTSTORAGEUSESSL" .Values.objectStorage.useSSL) }}
+{{- end }}
+{{- include "password-exchange.rabbitmqEnv" . }}
+{{- end }}

@@ -1,0 +1,227 @@
+# Default values for password-exchange.
+#
+# Minimum for an install: config.baseUrl and a Secret (secrets.existingSecret or
+# secrets.values). Postgres and RabbitMQ are not installed by this chart, so also
+# set database.external.host and rabbitmq.external.host.
+
+image:
+  repository: ghcr.io/anthony-bible/password-exchange
+  # Defaults to the chart's appVersion.
+  tag: ""
+  # "sha256:...". Wins over tag when set.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Replaces the chart name in resource names and in app.kubernetes.io/name.
+nameOverride: ""
+# Replaces "<release>-<name>" as the prefix of resource names.
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  # Defaults to the release prefix when created, otherwise to "default".
+  name: ""
+  # e.g. a cloud workload identity annotation.
+  annotations: {}
+
+global:
+  logLevel: info
+  # Added to every pod. Selector labels win on a clash.
+  podLabels: {}
+  # Added to every pod, e.g. a service mesh injection annotation.
+  podAnnotations: {}
+  # Added to every object's metadata (not to pods).
+  commonAnnotations: {}
+
+config:
+  # Public URL, required. Must be https://<host>[:port] with no path: the app
+  # builds decrypt links as https://<host>/, so TLS has to terminate in front of it.
+  baseUrl: ""
+  # PASSWORDEXCHANGE_RUNNINGENVIRONMENT.
+  runningEnvironment: prod
+  # 0 keeps the application default (5 views).
+  defaultMaxViewCount: 0
+  # Bytes. 0 keeps the application default (100 MiB).
+  fileUploadMaxSize: 0
+  # Key in the Secret holding the Cloudflare Turnstile secret. A missing key
+  # leaves the captcha off.
+  turnstileSecretKey: PASSWORDEXCHANGE_TURNSTILE_SECRET
+
+# File uploads. They stay off unless this is enabled. The access and secret keys
+# come from the Secret (PASSWORDEXCHANGE_OBJECTSTORAGEACCESSKEY and
+# PASSWORDEXCHANGE_OBJECTSTORAGESECRETKEY).
+objectStorage:
+  enabled: false
+  endpoint: ""
+  bucket: ""
+  useSSL: true
+
+# Credentials. Pods read only the keys they need, one secretKeyRef each.
+#
+#   database       PASSWORDEXCHANGE_DBUSER, PASSWORDEXCHANGE_DBPASS
+#   web, email     PASSWORDEXCHANGE_RABUSER, PASSWORDEXCHANGE_RABPASS
+#   email          PASSWORDEXCHANGE_EMAILUSER, PASSWORDEXCHANGE_EMAILPASS
+#   web, optional  PASSWORDEXCHANGE_TURNSTILE_SECRET
+#   web, uploads   PASSWORDEXCHANGE_OBJECTSTORAGEACCESSKEY,
+#                  PASSWORDEXCHANGE_OBJECTSTORAGESECRETKEY
+secrets:
+  # Name of a Secret you manage with the keys above. Nothing is created then.
+  existingSecret: ""
+  # Without existingSecret, create a Secret from `values`.
+  create: true
+  # For demos and CI only: these end up in the Helm release history.
+  # Values must be strings. Quote numeric ones, or use --set-string.
+  # RabbitMQ user and password go into a URL unescaped, so avoid @ : / ? # %.
+  values: {}
+
+# Turns the email service off. web still needs RabbitMQ to start.
+notifications:
+  enabled: true
+
+# Expose web. Off by default: bring your own ingress or port-forward.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # Host names. Empty means the host of config.baseUrl.
+  hosts: []
+  tls: []
+
+# Every component takes the same keys. The overrides (deployment.name,
+# deployment.selectorLabels, service.name, service.selectorLabels) are for moving
+# an existing install onto this chart, because a Deployment's selector cannot be
+# changed. A selectorLabels override replaces the default selector, and its labels
+# are added to the pods.
+
+web:
+  enabled: true
+  replicaCount: 2
+  resources:
+    requests:
+      memory: 128Mi
+      cpu: 10m
+    limits:
+      memory: 512Mi
+      cpu: 500m
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  # soft | hard | none: keep replicas on different nodes. Ignored when
+  # affinity.podAntiAffinity is set.
+  podAntiAffinity: soft
+  podLabels: {}
+  podAnnotations: {}
+  # Deployment annotations, e.g. an Argo CD sync wave.
+  annotations: {}
+  # Defaults to the component name.
+  containerName: ""
+  # Defaults to the chart's ServiceAccount.
+  serviceAccountName: ""
+  deployment:
+    name: ""
+    selectorLabels: {}
+  service:
+    name: ""
+    selectorLabels: {}
+    type: ClusterIP
+    # 8080 is taken by the metrics port.
+    port: 80
+    # Set a key to null to remove it.
+    annotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "8080"
+      prometheus.io/path: /metrics
+
+encryption:
+  enabled: true
+  replicaCount: 2
+  resources: {}
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  podAntiAffinity: soft
+  podLabels: {}
+  podAnnotations: {}
+  annotations: {}
+  containerName: ""
+  serviceAccountName: ""
+  deployment:
+    name: ""
+    selectorLabels: {}
+  service:
+    name: ""
+    selectorLabels: {}
+    type: ClusterIP
+    port: 50051
+    annotations: {}
+
+database:
+  enabled: true
+  replicaCount: 2
+  resources: {}
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  podAntiAffinity: soft
+  podLabels: {}
+  podAnnotations: {}
+  annotations: {}
+  containerName: ""
+  serviceAccountName: ""
+  deployment:
+    name: ""
+    selectorLabels: {}
+  service:
+    name: ""
+    selectorLabels: {}
+    type: ClusterIP
+    port: 50051
+    annotations: {}
+  # Your Postgres. The connection does not use TLS (sslmode=disable).
+  external:
+    host: ""
+    port: 5432
+    name: passwordexchange
+  # Per pod connection pool size.
+  maxOpenConns: 2
+  migrations:
+    # startup: the database service migrates when it starts. none: you do it.
+    mode: startup
+
+# Your RabbitMQ.
+rabbitmq:
+  external:
+    host: ""
+    port: 5672
+    # Defaults to the release prefix, so releases sharing a broker stay apart.
+    queueName: ""
+
+email:
+  replicaCount: 2
+  resources: {}
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  podAntiAffinity: soft
+  podLabels: {}
+  podAnnotations: {}
+  annotations: {}
+  containerName: ""
+  serviceAccountName: ""
+  deployment:
+    name: ""
+    selectorLabels: {}
+  service:
+    name: ""
+    selectorLabels: {}
+    type: ClusterIP
+    port: 80
+    annotations: {}
+  # Your SMTP server. Credentials come from the Secret.
+  smtp:
+    host: ""
+    port: 587
+    # Sender address.
+    from: ""

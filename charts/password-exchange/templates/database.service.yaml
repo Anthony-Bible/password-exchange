@@ -1,0 +1,7 @@
+{{- if .Values.database.enabled }}
+{{- include "password-exchange.service" (dict
+  "root" .
+  "component" "database"
+  "ports" (list (dict "name" "grpc" "protocol" "TCP" "port" (int .Values.database.service.port) "targetPort" 50051))
+) }}
+{{- end }}

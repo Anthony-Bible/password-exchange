@@ -1,0 +1,7 @@
+{{- if .Values.notifications.enabled }}
+{{- include "password-exchange.service" (dict
+  "root" .
+  "component" "email"
+  "ports" (list (dict "name" "http" "protocol" "TCP" "port" (int .Values.email.service.port) "targetPort" 8080))
+) }}
+{{- end }}
