@@ -11,7 +11,7 @@ itsdangerous==2.2.0
 Jinja2==3.1.6
 MarkupSafe==3.0.3
 protobuf==6.33.6
-six==1.16.0
+six==1.17.0
 slack-bolt==1.23.0
 slack-sdk==3.42.0
 soupsieve==2.9
