@@ -1,7 +1,14 @@
-# The smallest useful install: a public URL, a database host and a chart-managed Secret.
+# The smallest useful install: a public URL, the database, RabbitMQ and SMTP
+# hosts, and a chart-managed Secret.
 database:
   external:
     host: pg
+rabbitmq:
+  external:
+    host: mq
+email:
+  smtp:
+    host: smtp
 config:
   baseUrl: https://pw.example.com
 secrets:

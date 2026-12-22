@@ -25,24 +25,6 @@ tests:
       - notMatchRegexRaw:
           pattern: release history
 
-  - it: names the dependencies that still need a host
-    asserts:
-      - matchRegexRaw:
-          pattern: rabbitmq\.external\.host
-      - matchRegexRaw:
-          pattern: email\.smtp\.host
-
-  - it: stays quiet about hosts read from the existing Secret
-    set:
-      secrets.existingSecret: foo
-      rabbitmq.external.existingSecretKeys.host: PASSWORDEXCHANGE_RABHOST
-      email.smtp.existingSecretKeys.host: PASSWORDEXCHANGE_EMAILHOST
-    asserts:
-      - notMatchRegexRaw:
-          pattern: rabbitmq\.external\.host
-      - notMatchRegexRaw:
-          pattern: email\.smtp\.host
-
   - it: warns that the demo Postgres is not for production
     set:
       postgresql.enabled: true
@@ -53,15 +35,13 @@ tests:
       - matchRegexRaw:
           pattern: demo
 
-  - it: stays quiet about hosts that are set
+  - it: warns that the demo RabbitMQ is not for production
     set:
-      database.external.host: pg
-      rabbitmq.external.host: mq
-      email.smtp.host: smtp
+      rabbitmq.external.host: ""
+      rabbitmqsubchart.enabled: true
+      rabbitmqsubchart.authentication.user.value: app
+      rabbitmqsubchart.authentication.password.value: pw
+      rabbitmqsubchart.authentication.erlangCookie.value: cookie
     asserts:
-      - notMatchRegexRaw:
-          pattern: database\.external\.host
-      - notMatchRegexRaw:
-          pattern: rabbitmq\.external\.host
-      - notMatchRegexRaw:
-          pattern: email\.smtp\.host
+      - matchRegexRaw:
+          pattern: demo RabbitMQ

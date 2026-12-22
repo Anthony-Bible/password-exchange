@@ -2,5 +2,8 @@ dependencies:
 - name: postgres
   repository: https://groundhog2k.github.io/helm-charts
   version: 1.6.10
-digest: sha256:8cf8afec71ab1a99bc76864e8fa408afa7ad5679fc15cfce3bd3f877f78b01d0
-generated: "2026-12-22T08:06:07.987639-07:00"
+- name: rabbitmq
+  repository: https://groundhog2k.github.io/helm-charts
+  version: 2.3.11
+digest: sha256:d81444f9b0d16a9e8a0437a36557139d745ea0e2e61062ea65d3197b54d5c56b
+generated: "2026-12-22T08:53:58.347585-07:00"

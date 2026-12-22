@@ -1,0 +1,156 @@
+suite: notifications, broker and SMTP wiring
+templates:
+  - templates/web.deployment.yaml
+  - templates/email.deployment.yaml
+  - templates/email.service.yaml
+  - templates/secret.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+tests:
+  - it: tells web that notifications are off and gives it no AMQP env
+    template: templates/web.deployment.yaml
+    set:
+      notifications.enabled: false
+      rabbitmq.external.host: ""
+      email.smtp.host: ""
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_NOTIFICATIONSENABLED, value: "false"}
+      - notMatchRegexRaw:
+          pattern: PASSWORDEXCHANGE_(RAB|EMAIL)
+
+  - it: leaves the app default alone with notifications on
+    template: templates/web.deployment.yaml
+    asserts:
+      - notMatchRegexRaw:
+          pattern: NOTIFICATIONSENABLED
+
+  - it: asks for no broker or SMTP credentials with notifications off
+    template: templates/secret.yaml
+    set:
+      notifications.enabled: false
+      secrets.values.PASSWORDEXCHANGE_RABUSER: ""
+      secrets.values.PASSWORDEXCHANGE_RABPASS: ""
+      secrets.values.PASSWORDEXCHANGE_EMAILUSER: ""
+      secrets.values.PASSWORDEXCHANGE_EMAILPASS: ""
+    asserts:
+      - hasDocuments: {count: 1}
+
+  - it: names the missing RabbitMQ host, for web
+    template: templates/web.deployment.yaml
+    set:
+      rabbitmq.external.host: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: rabbitmq\.external\.host
+
+  - it: names the missing RabbitMQ host, for email
+    template: templates/email.deployment.yaml
+    set:
+      rabbitmq.external.host: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: rabbitmq\.external\.host
+
+  - it: names the missing SMTP host
+    template: templates/email.deployment.yaml
+    set:
+      email.smtp.host: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: email\.smtp\.host
+
+  - it: defaults the queue name to password-exchange whatever the release
+    template: templates/email.deployment.yaml
+    release:
+      name: other
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RABQNAME, value: password-exchange}
+
+  - it: reads a live queue name from the existing Secret instead of the default
+    set:
+      secrets.existingSecret: test-secret
+      rabbitmq.external.existingSecretKeys.queueName: PASSWORDEXCHANGE_RABQNAME
+    template: templates/email.deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_RABQNAME
+            valueFrom:
+              secretKeyRef: {name: test-secret, key: PASSWORDEXCHANGE_RABQNAME}
+
+  - it: reads broker credentials from their own Secret
+    set:
+      rabbitmq.external.existingSecret: mq-creds
+    template: templates/email.deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_RABUSER
+            valueFrom:
+              secretKeyRef: {name: mq-creds, key: username}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_RABPASS
+            valueFrom:
+              secretKeyRef: {name: mq-creds, key: password}
+      - notMatchRegexRaw:
+          pattern: test-secret
+
+  - it: reads broker settings by key from the broker's own Secret
+    set:
+      rabbitmq.external.existingSecret: mq-creds
+      rabbitmq.external.host: ""
+      rabbitmq.external.existingSecretKeys: {host: H, user: U, password: P}
+    template: templates/web.deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_RABHOST
+            valueFrom:
+              secretKeyRef: {name: mq-creds, key: H}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_RABUSER
+            valueFrom:
+              secretKeyRef: {name: mq-creds, key: U}
+
+  - it: reads SMTP credentials from their own Secret
+    set:
+      email.smtp.existingSecret: smtp-creds
+    template: templates/email.deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_EMAILUSER
+            valueFrom:
+              secretKeyRef: {name: smtp-creds, key: user}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_EMAILPASS
+            valueFrom:
+              secretKeyRef: {name: smtp-creds, key: pass}
+
+  - it: asks for no credentials held in their own Secrets
+    template: templates/secret.yaml
+    set:
+      rabbitmq.external.existingSecret: mq-creds
+      email.smtp.existingSecret: smtp-creds
+      secrets.values.PASSWORDEXCHANGE_RABUSER: ""
+      secrets.values.PASSWORDEXCHANGE_RABPASS: ""
+      secrets.values.PASSWORDEXCHANGE_EMAILUSER: ""
+      secrets.values.PASSWORDEXCHANGE_EMAILPASS: ""
+    asserts:
+      - hasDocuments: {count: 1}
