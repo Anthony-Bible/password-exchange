@@ -21,6 +21,10 @@ import (
 // connecting if needed, declaring the queue and publishing.
 const notificationPublishTimeout = 2 * time.Second
 
+// reusedLinkTimeout bounds the queue declare on an already open link, leaving
+// time within the send to replace one that has silently died.
+const reusedLinkTimeout = notificationPublishTimeout / 4
+
 // closeTimeout bounds the closing handshake with the broker on shutdown.
 const closeTimeout = 2 * time.Second
 
@@ -180,40 +184,41 @@ func (p *NotificationPublisher) publish(ctx context.Context, body []byte) error 
 		if p.channel == nil {
 			link, err := p.connect(ctx)
 			if err != nil {
-				return errors.Join(err, ctx.Err())
+				return withDeadline(ctx, err)
 			}
 			p.connection, p.channel, p.interrupt = link.connection, link.channel, link.interrupt
 		}
 
-		declared, err := p.declareAndPublish(ctx, body)
+		declared, err := p.declareAndPublish(ctx, body, reused)
 		if err == nil {
 			return nil
 		}
 		p.drop()
 		if declared || !reused || p.connect == nil || ctx.Err() != nil {
-			return errors.Join(err, ctx.Err())
+			return withDeadline(ctx, err)
 		}
 		reused = false
 	}
 }
 
+// withDeadline names the expired context in err. Without it the error only shows
+// the closed socket that expiry caused.
+func withDeadline(ctx context.Context, err error) error {
+	if ctx.Err() == nil {
+		return err
+	}
+	return fmt.Errorf("RabbitMQ send gave up: %w: %w", ctx.Err(), err)
+}
+
 // declareAndPublish reports whether the queue was declared, i.e. whether a
 // failure happened at or after the publish.
-func (p *NotificationPublisher) declareAndPublish(ctx context.Context, body []byte) (bool, error) {
+func (p *NotificationPublisher) declareAndPublish(ctx context.Context, body []byte, reused bool) (bool, error) {
 	if p.interrupt != nil {
 		stop := context.AfterFunc(ctx, p.interrupt)
 		defer stop()
 	}
 
-	// Declared on every send so the queue exists again after a broker restart.
-	if _, err := p.channel.QueueDeclare(
-		p.queueName, // name
-		true,        // durable
-		false,       // delete when unused
-		false,       // exclusive
-		false,       // no-wait
-		nil,         // arguments
-	); err != nil {
+	if err := p.declare(ctx, reused); err != nil {
 		return false, fmt.Errorf("failed to declare queue: %w", err)
 	}
 
@@ -230,6 +235,26 @@ func (p *NotificationPublisher) declareAndPublish(ctx context.Context, body []by
 		return true, fmt.Errorf("failed to publish notification message: %w", err)
 	}
 	return true, nil
+}
+
+// declare ensures the queue exists. It runs on every send so the queue comes back
+// after a broker restart.
+func (p *NotificationPublisher) declare(ctx context.Context, reused bool) error {
+	if reused && p.interrupt != nil {
+		probeCtx, cancel := context.WithTimeout(ctx, reusedLinkTimeout)
+		defer cancel()
+		stop := context.AfterFunc(probeCtx, p.interrupt)
+		defer stop() // runs before cancel, so success does not interrupt
+	}
+	_, err := p.channel.QueueDeclare(
+		p.queueName, // name
+		true,        // durable
+		false,       // delete when unused
+		false,       // exclusive
+		false,       // no-wait
+		nil,         // arguments
+	)
+	return err
 }
 
 // SendMessageNotification sends a notification about a new message
