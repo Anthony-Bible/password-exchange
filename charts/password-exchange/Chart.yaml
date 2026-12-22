@@ -1,0 +1,10 @@
+apiVersion: v2
+name: password-exchange
+description: Securely share passwords and files through one-time links.
+type: application
+# Placeholders in git. The release workflow sets both from the release tag.
+version: 0.0.0
+appVersion: "0.0.0"
+home: https://github.com/Anthony-Bible/password-exchange
+sources:
+  - https://github.com/Anthony-Bible/password-exchange

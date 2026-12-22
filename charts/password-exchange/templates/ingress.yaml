@@ -1,0 +1,35 @@
+{{- if and .Values.ingress.enabled .Values.web.enabled }}
+{{- $annotations := merge (dict) (deepCopy (.Values.ingress.annotations | default dict)) (deepCopy (.Values.global.commonAnnotations | default dict)) }}
+{{- $hosts := .Values.ingress.hosts | default (list (regexReplaceAll ":[0-9]+$" (include "password-exchange.host" .) "")) }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "password-exchange.fullname" . }}
+  labels:
+    {{- include "password-exchange.labels" . | nindent 4 }}
+  {{- with $annotations }}
+  annotations:
+    {{- include "password-exchange.stringMap" . | trim | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range $hosts }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "password-exchange.serviceName" (dict "root" $ "component" "web") }}
+                port:
+                  number: {{ int $.Values.web.service.port }}
+    {{- end }}
+{{- end }}

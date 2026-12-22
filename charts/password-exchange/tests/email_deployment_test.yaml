@@ -1,0 +1,149 @@
+suite: email deployment
+templates:
+  - templates/email.deployment.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+tests:
+  - it: is release scoped with component labels
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: metadata.name
+          value: rel-password-exchange-email
+      - notExists:
+          path: metadata.namespace
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: email
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: password-exchange
+            app.kubernetes.io/instance: rel
+            app.kubernetes.io/component: email
+
+  - it: runs the email command and probes /healthz on 8080
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/anthony-bible/password-exchange:0.0.0
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [email]
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - {name: http, containerPort: 8080}
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value:
+            httpGet: {path: /healthz, port: 8080}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value:
+            httpGet: {path: /healthz, port: 8080}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+
+  - it: gets exactly the email keys
+    set:
+      rabbitmq.external.host: mq.example.com
+      rabbitmq.external.queueName: mail
+      email.smtp.host: smtp.example.com
+      email.smtp.from: noreply@example.com
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 12
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RUNNINGENVIRONMENT, value: prod}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_LOGLEVEL, value: info}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RABHOST, value: mq.example.com}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RABPORT, value: "5672"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_RABUSER
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_RABUSER}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_RABPASS
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_RABPASS}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RABQNAME, value: mail}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_EMAILHOST, value: smtp.example.com}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_EMAILPORT, value: "587"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_EMAILUSER
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_EMAILUSER}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_EMAILPASS
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_EMAILPASS}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_EMAILFROM, value: noreply@example.com}
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+
+  - it: points the credential refs at existingSecret
+    set:
+      secrets.existingSecret: foo
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_EMAILPASS
+            valueFrom:
+              secretKeyRef: {name: foo, key: PASSWORDEXCHANGE_EMAILPASS}
+
+  - it: honours replicas, resources and affinity
+    set:
+      email.replicaCount: 1
+      email.resources: {limits: {memory: 64Mi}}
+      email.affinity: {nodeAffinity: {preferredDuringSchedulingIgnoredDuringExecution: []}}
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 64Mi
+      - exists:
+          path: spec.template.spec.affinity.nodeAffinity
+
+  - it: is gated by notifications.enabled
+    set:
+      notifications.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

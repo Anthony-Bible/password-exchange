@@ -1,0 +1,38 @@
+# Keeps the names and selectors of an existing install built from k8s/*.yaml.
+# Literal values: the chart has no notion of a phase.
+serviceAccount:
+  create: false
+  name: password-exchange
+global:
+  podLabels:
+    version: abc123
+web:
+  containerName: passwordexchange
+  deployment:
+    name: passwordexchange-prod-deployment
+    selectorLabels: {app: passwordexchange}
+  service:
+    name: passwordexchange-prod-service
+    selectorLabels: {app: passwordexchange, phase: prod}
+  podLabels: {name: passwordexchange}
+encryption:
+  deployment:
+    name: encryption-prod-deployment
+    selectorLabels: {app: encryption}
+  service:
+    name: encryption-prod-service
+    selectorLabels: {app: encryption, phase: prod}
+database:
+  deployment:
+    name: database-prod-deployment
+    selectorLabels: {app: database}
+  service:
+    name: database-prod-service
+    selectorLabels: {app: database, phase: prod}
+email:
+  deployment:
+    name: email-prod-deployment
+    selectorLabels: {app: email}
+  service:
+    name: email-prod-service
+    selectorLabels: {app: email, phase: prod}

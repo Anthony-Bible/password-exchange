@@ -1,0 +1,73 @@
+suite: web service
+templates:
+  - templates/web.service.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+tests:
+  - it: exposes http and metrics on the web pods
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: metadata.name
+          value: rel-password-exchange-web
+      - notExists:
+          path: metadata.namespace
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: web
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: password-exchange
+            app.kubernetes.io/instance: rel
+            app.kubernetes.io/component: web
+      - equal:
+          path: spec.ports
+          value:
+            - {name: http, protocol: TCP, port: 80, targetPort: 8080}
+            - {name: metrics, protocol: TCP, port: 8080, targetPort: 8080}
+
+  - it: asks Prometheus to scrape by default
+    asserts:
+      - equal:
+          path: metadata.annotations
+          value:
+            prometheus.io/scrape: "true"
+            prometheus.io/port: "8080"
+            prometheus.io/path: /metrics
+
+  - it: merges extra annotations and honours type and port
+    set:
+      global.commonAnnotations: {team: a}
+      web.service.annotations: {extra: b}
+      web.service.type: LoadBalancer
+      web.service.port: 443
+    asserts:
+      - equal:
+          path: metadata.annotations.team
+          value: a
+      - equal:
+          path: metadata.annotations.extra
+          value: b
+      - equal:
+          path: metadata.annotations["prometheus.io/scrape"]
+          value: "true"
+      - equal:
+          path: spec.type
+          value: LoadBalancer
+      - equal:
+          path: spec.ports[0].port
+          value: 443
+
+  - it: is not rendered when web is disabled
+    set:
+      web.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

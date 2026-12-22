@@ -1,0 +1,37 @@
+suite: database service
+templates:
+  - templates/database.service.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+tests:
+  - it: exposes gRPC on 50051
+    asserts:
+      - isKind:
+          of: Service
+      - equal:
+          path: metadata.name
+          value: rel-password-exchange-database
+      - notExists:
+          path: metadata.namespace
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: database
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: password-exchange
+            app.kubernetes.io/instance: rel
+            app.kubernetes.io/component: database
+      - equal:
+          path: spec.ports
+          value:
+            - {name: grpc, protocol: TCP, port: 50051, targetPort: 50051}
+
+  - it: is not rendered when database is disabled
+    set:
+      database.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

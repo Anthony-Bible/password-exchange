@@ -1,0 +1,139 @@
+suite: database deployment
+templates:
+  - templates/database.deployment.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+tests:
+  - it: is release scoped with component labels
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: metadata.name
+          value: rel-password-exchange-database
+      - notExists:
+          path: metadata.namespace
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: database
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: password-exchange
+            app.kubernetes.io/instance: rel
+            app.kubernetes.io/component: database
+
+  - it: runs the database command with gRPC probes on 50051
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/anthony-bible/password-exchange:0.0.0
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [database]
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value:
+            - {name: grpc, containerPort: 50051}
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.grpc.port
+          value: 50051
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.grpc.port
+          value: 50051
+
+  - it: gets exactly the database keys
+    set:
+      database.external.host: pg.example.com
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 10
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_RUNNINGENVIRONMENT, value: prod}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_LOGLEVEL, value: info}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBDRIVER, value: postgres}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBHOST, value: pg.example.com}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBPORT, value: "5432"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBUSER
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_DBUSER}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBPASS
+            valueFrom:
+              secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_DBPASS}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBNAME, value: passwordexchange}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBMAXOPENCONNS, value: "2"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_AUTOMIGRATE, value: "true"}
+      - notExists:
+          path: spec.template.spec.containers[0].envFrom
+
+  - it: can leave migrations to someone else
+    set:
+      database.migrations.mode: none
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_AUTOMIGRATE, value: "false"}
+
+  - it: points the credential refs at existingSecret
+    set:
+      secrets.existingSecret: foo
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBUSER
+            valueFrom:
+              secretKeyRef: {name: foo, key: PASSWORDEXCHANGE_DBUSER}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PASSWORDEXCHANGE_DBPASS
+            valueFrom:
+              secretKeyRef: {name: foo, key: PASSWORDEXCHANGE_DBPASS}
+
+  - it: honours replicas, resources and nodeSelector
+    set:
+      database.replicaCount: 3
+      database.resources: {requests: {memory: 1Gi}}
+      database.nodeSelector: {a: b}
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 3
+      - equal:
+          path: spec.template.spec.containers[0].resources.requests.memory
+          value: 1Gi
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value: {a: b}
+
+  - it: is not rendered when disabled
+    set:
+      database.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

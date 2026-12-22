@@ -1,0 +1,10 @@
+{{- if .Values.encryption.enabled }}
+{{- include "password-exchange.deployment" (dict
+  "root" .
+  "component" "encryption"
+  "env" (include "password-exchange.commonEnv" .)
+  "ports" (list (dict "name" "grpc" "containerPort" 50051))
+  "liveness" (include "password-exchange.liveness" (dict "grpc" (dict "port" 50051)) | fromYaml)
+  "readiness" (include "password-exchange.readiness" (dict "grpc" (dict "port" 50051)) | fromYaml)
+) }}
+{{- end }}

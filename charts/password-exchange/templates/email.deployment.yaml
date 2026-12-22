@@ -1,0 +1,21 @@
+{{- if .Values.notifications.enabled }}
+{{- include "password-exchange.deployment" (dict
+  "root" .
+  "component" "email"
+  "env" (include "password-exchange.email.env" .)
+  "ports" (list (dict "name" "http" "containerPort" 8080))
+  "liveness" (include "password-exchange.liveness" (dict "httpGet" (dict "path" "/healthz" "port" 8080)) | fromYaml)
+  "readiness" (include "password-exchange.readiness" (dict "httpGet" (dict "path" "/healthz" "port" 8080)) | fromYaml)
+) }}
+{{- end }}
+
+{{- define "password-exchange.email.env" }}
+{{- $secretName := include "password-exchange.secretName" . }}
+{{- include "password-exchange.commonEnv" . }}
+{{- include "password-exchange.rabbitmqEnv" . }}
+{{- include "password-exchange.env" (list "EMAILHOST" .Values.email.smtp.host) }}
+{{- include "password-exchange.env" (list "EMAILPORT" (int64 .Values.email.smtp.port)) }}
+{{- include "password-exchange.secretEnv" (dict "name" "EMAILUSER" "secretName" $secretName) }}
+{{- include "password-exchange.secretEnv" (dict "name" "EMAILPASS" "secretName" $secretName) }}
+{{- include "password-exchange.env" (list "EMAILFROM" .Values.email.smtp.from) }}
+{{- end }}

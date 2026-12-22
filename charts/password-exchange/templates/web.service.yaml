@@ -1,0 +1,9 @@
+{{- if .Values.web.enabled }}
+{{- include "password-exchange.service" (dict
+  "root" .
+  "component" "web"
+  "ports" (list
+    (dict "name" "http" "protocol" "TCP" "port" (int .Values.web.service.port) "targetPort" 8080)
+    (dict "name" "metrics" "protocol" "TCP" "port" 8080 "targetPort" 8080))
+) }}
+{{- end }}

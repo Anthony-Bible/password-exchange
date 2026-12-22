@@ -1,0 +1,71 @@
+suite: ingress
+templates:
+  - templates/ingress.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+tests:
+  - it: is off by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: routes the baseUrl host to the web Service
+    set:
+      ingress.enabled: true
+      config.baseUrl: https://pw.example.com:8443
+    asserts:
+      - isKind:
+          of: Ingress
+      - equal:
+          path: metadata.name
+          value: rel-password-exchange
+      - notExists:
+          path: metadata.namespace
+      - notExists:
+          path: spec.ingressClassName
+      - notExists:
+          path: spec.tls
+      - equal:
+          path: spec.rules
+          value:
+            - host: pw.example.com
+              http:
+                paths:
+                  - path: /
+                    pathType: Prefix
+                    backend:
+                      service:
+                        name: rel-password-exchange-web
+                        port:
+                          number: 80
+
+  - it: takes hosts, class, annotations and tls
+    set:
+      ingress.enabled: true
+      ingress.className: nginx
+      ingress.annotations: {a: b}
+      ingress.hosts: [one.example.com, two.example.com]
+      ingress.tls: [{secretName: tls, hosts: [one.example.com]}]
+    asserts:
+      - equal:
+          path: spec.ingressClassName
+          value: nginx
+      - equal:
+          path: metadata.annotations.a
+          value: b
+      - lengthEqual:
+          path: spec.rules
+          count: 2
+      - equal:
+          path: spec.tls
+          value: [{secretName: tls, hosts: [one.example.com]}]
+
+  - it: needs the web component
+    set:
+      ingress.enabled: true
+      web.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
