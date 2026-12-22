@@ -50,7 +50,10 @@
           "type": "string"
         },
         "annotations": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       }
     },
@@ -61,13 +64,22 @@
           "type": "string"
         },
         "podLabels": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "podAnnotations": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "commonAnnotations": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       }
     },
@@ -115,6 +127,30 @@
         "useSSL": {
           "type": "boolean"
         }
+      },
+      "if": {
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "endpoint",
+          "bucket"
+        ],
+        "properties": {
+          "endpoint": {
+            "minLength": 1
+          },
+          "bucket": {
+            "minLength": 1
+          }
+        }
       }
     },
     "secrets": {
@@ -155,7 +191,10 @@
           "type": "string"
         },
         "annotations": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "hosts": {
           "type": "array",
@@ -183,7 +222,10 @@
           "type": "object"
         },
         "nodeSelector": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "tolerations": {
           "type": "array"
@@ -196,13 +238,22 @@
           ]
         },
         "podLabels": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "podAnnotations": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "annotations": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "containerName": {
           "type": "string"
@@ -218,7 +269,10 @@
               "type": "string"
             },
             "selectorLabels": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             }
           }
         },
@@ -230,7 +284,10 @@
               "type": "string"
             },
             "selectorLabels": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             },
             "type": {
               "enum": [
@@ -248,7 +305,10 @@
               }
             },
             "annotations": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             }
           }
         },
@@ -272,7 +332,10 @@
           "type": "object"
         },
         "nodeSelector": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "tolerations": {
           "type": "array"
@@ -285,13 +348,22 @@
           ]
         },
         "podLabels": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "podAnnotations": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "annotations": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "containerName": {
           "type": "string"
@@ -307,7 +379,10 @@
               "type": "string"
             },
             "selectorLabels": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             }
           }
         },
@@ -319,7 +394,10 @@
               "type": "string"
             },
             "selectorLabels": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             },
             "type": {
               "enum": [
@@ -334,7 +412,10 @@
               "maximum": 65535
             },
             "annotations": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             }
           }
         },
@@ -358,7 +439,10 @@
           "type": "object"
         },
         "nodeSelector": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "tolerations": {
           "type": "array"
@@ -371,13 +455,22 @@
           ]
         },
         "podLabels": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "podAnnotations": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "annotations": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "containerName": {
           "type": "string"
@@ -393,7 +486,10 @@
               "type": "string"
             },
             "selectorLabels": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             }
           }
         },
@@ -405,7 +501,10 @@
               "type": "string"
             },
             "selectorLabels": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             },
             "type": {
               "enum": [
@@ -420,7 +519,10 @@
               "maximum": 65535
             },
             "annotations": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             }
           }
         },
@@ -500,7 +602,10 @@
           "type": "object"
         },
         "nodeSelector": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "tolerations": {
           "type": "array"
@@ -513,13 +618,22 @@
           ]
         },
         "podLabels": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "podAnnotations": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "annotations": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "containerName": {
           "type": "string"
@@ -535,7 +649,10 @@
               "type": "string"
             },
             "selectorLabels": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             }
           }
         },
@@ -547,7 +664,10 @@
               "type": "string"
             },
             "selectorLabels": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             },
             "type": {
               "enum": [
@@ -562,7 +682,10 @@
               "maximum": 65535
             },
             "annotations": {
-              "type": "object"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             }
           }
         },

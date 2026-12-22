@@ -49,7 +49,8 @@ config:
   # leaves the captcha off.
   turnstileSecretKey: PASSWORDEXCHANGE_TURNSTILE_SECRET
 
-# File uploads. They stay off unless this is enabled. The access and secret keys
+# File uploads. They stay off unless this is enabled, which needs an endpoint and
+# a bucket. The access and secret keys
 # come from the Secret (PASSWORDEXCHANGE_OBJECTSTORAGEACCESSKEY and
 # PASSWORDEXCHANGE_OBJECTSTORAGESECRETKEY).
 objectStorage:
@@ -68,6 +69,8 @@ objectStorage:
 #                  PASSWORDEXCHANGE_OBJECTSTORAGESECRETKEY
 secrets:
   # Name of a Secret you manage with the keys above. Nothing is created then.
+  # The chart cannot see its contents, so pods are not restarted when they change:
+  # run `kubectl rollout restart` after rotating a credential.
   existingSecret: ""
   # Without existingSecret, create a Secret from `values`.
   create: true
@@ -89,6 +92,9 @@ ingress:
   hosts: []
   tls: []
 
+# Label, annotation and nodeSelector values must be strings. Quote numbers and
+# booleans, or pass them with --set-string.
+#
 # Every component takes the same keys. The overrides (deployment.name,
 # deployment.selectorLabels, service.name, service.selectorLabels) are for moving
 # an existing install onto this chart, because a Deployment's selector cannot be

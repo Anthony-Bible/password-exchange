@@ -25,7 +25,12 @@ even when notifications are disabled.
 
 WARNING: email.smtp.host is empty. No notification email can be sent.
 {{- end }}
-{{- if not .Values.secrets.existingSecret }}
+{{- if .Values.secrets.existingSecret }}
+
+Pods do not restart when the values inside Secret "{{ .Values.secrets.existingSecret }}" change.
+After rotating a credential, run:
+  kubectl rollout restart deploy -n {{ .Release.Namespace }} -l app.kubernetes.io/instance={{ .Release.Name }}
+{{- else }}
 
 WARNING: the credentials in secrets.values are stored in the Helm release history, readable
 by anyone who can read Secrets in this namespace. Use secrets.existingSecret in production.
