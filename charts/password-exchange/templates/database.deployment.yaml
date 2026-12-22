@@ -1,8 +1,13 @@
 {{- if .Values.database.enabled }}
+{{- $initContainers := "" }}
+{{- if .Values.cloudSqlProxy.enabled }}
+{{- $initContainers = include "password-exchange.cloudSqlProxy" . }}
+{{- end }}
 {{- include "password-exchange.deployment" (dict
   "root" .
   "component" "database"
   "env" (include "password-exchange.database.env" .)
+  "initContainers" $initContainers
   "ports" (list (dict "name" "grpc" "containerPort" 50051))
   "liveness" (include "password-exchange.liveness" (dict "grpc" (dict "port" 50051)) | fromYaml)
   "readiness" (include "password-exchange.readiness" (dict "grpc" (dict "port" 50051)) | fromYaml)
@@ -10,14 +15,7 @@
 {{- end }}
 
 {{- define "password-exchange.database.env" }}
-{{- $secretName := include "password-exchange.secretName" . }}
 {{- include "password-exchange.commonEnv" . }}
-{{- include "password-exchange.env" (list "DBDRIVER" "postgres") }}
-{{- include "password-exchange.env" (list "DBHOST" .Values.database.external.host) }}
-{{- include "password-exchange.env" (list "DBPORT" (int64 .Values.database.external.port)) }}
-{{- include "password-exchange.secretEnv" (dict "name" "DBUSER" "secretName" $secretName) }}
-{{- include "password-exchange.secretEnv" (dict "name" "DBPASS" "secretName" $secretName) }}
-{{- include "password-exchange.env" (list "DBNAME" .Values.database.external.name) }}
-{{- include "password-exchange.env" (list "DBMAXOPENCONNS" (int64 .Values.database.maxOpenConns)) }}
+{{- include "password-exchange.dbEnv" (dict "root" . "maxOpenConns" .Values.database.maxOpenConns) }}
 {{- include "password-exchange.env" (list "AUTOMIGRATE" (eq .Values.database.migrations.mode "startup")) }}
 {{- end }}

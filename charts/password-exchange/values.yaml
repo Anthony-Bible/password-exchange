@@ -1,8 +1,12 @@
 # Default values for password-exchange.
 #
-# Minimum for an install: config.baseUrl and a Secret (secrets.existingSecret or
-# secrets.values). Postgres and RabbitMQ are not installed by this chart, so also
-# set database.external.host and rabbitmq.external.host.
+# Minimum for an install: config.baseUrl, a Secret (secrets.existingSecret or
+# secrets.values), a database (database.external.host, cloudSqlProxy or the demo
+# postgresql subchart) and rabbitmq.external.host.
+#
+# Host names and other connection settings do not have to be written here. Leave
+# the value empty and name the key in the matching existingSecretKeys to read it
+# from a Secret you manage. A value set here wins over the key.
 
 image:
   repository: ghcr.io/anthony-bible/password-exchange
@@ -62,6 +66,7 @@ objectStorage:
 # Credentials. Pods read only the keys they need, one secretKeyRef each.
 #
 #   database       PASSWORDEXCHANGE_DBUSER, PASSWORDEXCHANGE_DBPASS
+#                  (or database.external.existingSecret)
 #   web, email     PASSWORDEXCHANGE_RABUSER, PASSWORDEXCHANGE_RABPASS
 #   email          PASSWORDEXCHANGE_EMAILUSER, PASSWORDEXCHANGE_EMAILPASS
 #   web, optional  PASSWORDEXCHANGE_TURNSTILE_SECRET
@@ -185,24 +190,99 @@ database:
     type: ClusterIP
     port: 50051
     annotations: {}
-  # Your Postgres. The connection does not use TLS (sslmode=disable).
+  # Your Postgres.
   external:
     host: ""
-    port: 5432
-    name: passwordexchange
+    # Empty: 5432.
+    port: ""
+    # Database name. Empty: passwordexchange.
+    name: ""
+    # disable | require | verify-ca | verify-full. Empty: disable. The verify
+    # modes need a CA file the chart does not mount.
+    sslmode: ""
+    # Secret holding the database user and password. Empty: they are read from
+    # secrets.existingSecret, or the chart's Secret.
+    existingSecret: ""
+    # Key names. user and password default to username and password with
+    # existingSecret above, and to PASSWORDEXCHANGE_DBUSER and
+    # PASSWORDEXCHANGE_DBPASS without it. The others are read only when named,
+    # from existingSecret above or else secrets.existingSecret.
+    existingSecretKeys:
+      user: ""
+      password: ""
+      host: ""
+      port: ""
+      name: ""
+      sslmode: ""
   # Per pod connection pool size.
   maxOpenConns: 2
   migrations:
-    # startup: the database service migrates when it starts. none: you do it.
-    mode: startup
+    # hook: a Job runs once per install and upgrade. startup: the database service
+    # migrates when it starts (use this with `helm template`). none: you do it.
+    mode: hook
+    backoffLimit: 2
+    activeDeadlineSeconds: 300
+    job:
+      # e.g. argocd.argoproj.io/hook: PreSync
+      annotations: {}
+      # Added to database.podAnnotations on the Job's pod.
+      podAnnotations: {}
+
+# Cloud SQL Auth Proxy as a native sidecar of every workload that reaches the
+# database. Needs Kubernetes 1.29+. The app then connects to 127.0.0.1 without
+# TLS, and database.external.host, port and sslmode are ignored. Give it an
+# identity with serviceAccount.annotations.
+cloudSqlProxy:
+  enabled: false
+  # project:region:instance. Required when enabled.
+  instanceConnectionName: ""
+  image: gcr.io/cloud-sql-connectors/cloud-sql-proxy
+  tag: "2.22.0"
+  port: 5432
+  # e.g. --private-ip, --auto-iam-authn
+  extraArgs: []
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+# Demo Postgres (groundhog2k/postgres). Not highly available and not for
+# production. Set the three empty values below; the chart generates no passwords.
+# `helm uninstall` leaves the PersistentVolumeClaim behind.
+postgresql:
+  enabled: false
+  storage:
+    requestedSize: 1Gi
+  settings:
+    superuserPassword:
+      value: ""
+  userDatabase:
+    name:
+      value: passwordexchange
+    user:
+      value: ""
+    password:
+      value: ""
 
 # Your RabbitMQ.
 rabbitmq:
   external:
     host: ""
-    port: 5672
-    # Defaults to the release prefix, so releases sharing a broker stay apart.
+    # Empty: 5672.
+    port: ""
+    # Empty: the release prefix, so releases sharing a broker stay apart.
     queueName: ""
+    # Keys in secrets.existingSecret. host, port and queueName are read only when
+    # named.
+    existingSecretKeys:
+      user: PASSWORDEXCHANGE_RABUSER
+      password: PASSWORDEXCHANGE_RABPASS
+      host: ""
+      port: ""
+      queueName: ""
 
 email:
   replicaCount: 2
@@ -228,6 +308,15 @@ email:
   # Your SMTP server. Credentials come from the Secret.
   smtp:
     host: ""
-    port: 587
+    # Empty: 587.
+    port: ""
     # Sender address.
     from: ""
+    # Keys in secrets.existingSecret. host, port and from are read only when
+    # named.
+    existingSecretKeys:
+      user: PASSWORDEXCHANGE_EMAILUSER
+      password: PASSWORDEXCHANGE_EMAILPASS
+      host: ""
+      port: ""
+      from: ""

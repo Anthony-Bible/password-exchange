@@ -13,9 +13,12 @@
 {{- $secretName := include "password-exchange.secretName" . }}
 {{- include "password-exchange.commonEnv" . }}
 {{- include "password-exchange.rabbitmqEnv" . }}
-{{- include "password-exchange.env" (list "EMAILHOST" .Values.email.smtp.host) }}
-{{- include "password-exchange.env" (list "EMAILPORT" (int64 .Values.email.smtp.port)) }}
-{{- include "password-exchange.secretEnv" (dict "name" "EMAILUSER" "secretName" $secretName) }}
-{{- include "password-exchange.secretEnv" (dict "name" "EMAILPASS" "secretName" $secretName) }}
-{{- include "password-exchange.env" (list "EMAILFROM" .Values.email.smtp.from) }}
+{{- $smtp := .Values.email.smtp }}
+{{- $keys := $smtp.existingSecretKeys | default dict }}
+{{- $existing := .Values.secrets.existingSecret }}
+{{- include "password-exchange.setting" (dict "name" "EMAILHOST" "value" $smtp.host "key" $keys.host "secretName" $existing "default" "") }}
+{{- include "password-exchange.setting" (dict "name" "EMAILPORT" "value" $smtp.port "key" $keys.port "secretName" $existing "default" 587) }}
+{{- include "password-exchange.secretEnv" (dict "name" "EMAILUSER" "secretName" $secretName "key" $keys.user) }}
+{{- include "password-exchange.secretEnv" (dict "name" "EMAILPASS" "secretName" $secretName "key" $keys.password) }}
+{{- include "password-exchange.setting" (dict "name" "EMAILFROM" "value" $smtp.from "key" $keys.from "secretName" $existing "default" "") }}
 {{- end }}

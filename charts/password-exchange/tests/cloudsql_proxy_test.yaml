@@ -89,6 +89,7 @@ tests:
           errorPattern: instanceConnectionName
 
   - it: fails before Kubernetes 1.29
+    template: templates/migrate-job.yaml
     capabilities:
       majorVersion: 1
       minorVersion: 28

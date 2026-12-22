@@ -12,16 +12,17 @@ The web Service is not exposed. Set ingress.enabled=true, point your own ingress
 or try it from your machine:
   kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "password-exchange.serviceName" (dict "root" . "component" "web") }} 8080:{{ int .Values.web.service.port }}
 {{- end }}
-{{- if and .Values.database.enabled (not .Values.database.external.host) }}
+{{- if .Values.postgresql.enabled }}
 
-WARNING: database.external.host is empty. The database service cannot reach Postgres.
+WARNING: the postgresql subchart is for demo installs: one replica, no backups.
+`helm uninstall` leaves its PersistentVolumeClaim behind.
 {{- end }}
-{{- if and (or .Values.web.enabled .Values.notifications.enabled) (not .Values.rabbitmq.external.host) }}
+{{- if and (or .Values.web.enabled .Values.notifications.enabled) (not .Values.rabbitmq.external.host) (not (.Values.rabbitmq.external.existingSecretKeys | default dict).host) }}
 
 WARNING: rabbitmq.external.host is empty. web exits at startup without a broker,
 even when notifications are disabled.
 {{- end }}
-{{- if and .Values.notifications.enabled (not .Values.email.smtp.host) }}
+{{- if and .Values.notifications.enabled (not .Values.email.smtp.host) (not (.Values.email.smtp.existingSecretKeys | default dict).host) }}
 
 WARNING: email.smtp.host is empty. No notification email can be sent.
 {{- end }}

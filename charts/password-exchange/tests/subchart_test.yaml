@@ -78,7 +78,7 @@ tests:
           content: {name: PASSWORDEXCHANGE_DBHOST, value: elsewhere}
 
   - it: asks for the demo password, since none is generated
-    template: templates/database.deployment.yaml
+    template: templates/migrate-job.yaml
     set:
       postgresql.userDatabase.password.value: ""
     asserts:
@@ -86,7 +86,7 @@ tests:
           errorPattern: userDatabase
 
   - it: asks for the superuser password
-    template: templates/database.deployment.yaml
+    template: templates/migrate-job.yaml
     set:
       postgresql.settings.superuserPassword.value: ""
     asserts:

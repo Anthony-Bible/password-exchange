@@ -1,0 +1,85 @@
+{{- if and .Values.database.enabled (eq .Values.database.migrations.mode "hook") }}
+{{- $postInstall := include "password-exchange.migrate.postInstall" . }}
+{{- $credentials := include "password-exchange.database.credentials" . | fromYaml }}
+{{- $name := printf "%s-migrate" (include "password-exchange.fullname" .) }}
+{{- $credentialsSecret := $credentials.chartManaged | ternary $name "" }}
+{{- $env := printf "%s%s" (include "password-exchange.commonEnv" .) (include "password-exchange.dbEnv" (dict "root" . "maxOpenConns" 1 "credentialsSecret" $credentialsSecret)) }}
+{{- $labels := merge (dict "app.kubernetes.io/component" "migrate") (include "password-exchange.labels" . | fromYaml) }}
+{{- $podLabels := merge (include "password-exchange.componentSelector" (dict "root" . "component" "migrate") | fromYaml) (deepCopy (.Values.global.podLabels | default dict)) }}
+{{- $hook := dict "helm.sh/hook" (include "password-exchange.migrate.hook" .) "helm.sh/hook-weight" "0" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded" }}
+{{- $annotations := merge $hook (deepCopy (.Values.database.migrations.job.annotations | default dict)) (deepCopy (.Values.global.commonAnnotations | default dict)) }}
+{{- $podAnnotations := merge (deepCopy (.Values.database.migrations.job.podAnnotations | default dict)) (deepCopy (.Values.database.podAnnotations | default dict)) (deepCopy (.Values.global.podAnnotations | default dict)) }}
+{{- /* The chart's ServiceAccount does not exist yet when a pre-install hook runs. */}}
+{{- $serviceAccount := .Values.database.serviceAccountName }}
+{{- if not $serviceAccount }}
+{{- if and .Values.serviceAccount.create (not $postInstall) }}
+{{- $serviceAccount = "default" }}
+{{- else }}
+{{- $serviceAccount = include "password-exchange.serviceAccountName" . }}
+{{- end }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "password-exchange.stringMap" $labels | trim | nindent 4 }}
+  annotations:
+    {{- include "password-exchange.stringMap" $annotations | trim | nindent 4 }}
+spec:
+  backoffLimit: {{ int .Values.database.migrations.backoffLimit }}
+  activeDeadlineSeconds: {{ int .Values.database.migrations.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "password-exchange.stringMap" $podLabels | trim | nindent 8 }}
+      {{- with $podAnnotations }}
+      annotations:
+        {{- include "password-exchange.stringMap" . | trim | nindent 8 }}
+      {{- end }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ $serviceAccount }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.cloudSqlProxy.enabled }}
+      initContainers:
+        {{- include "password-exchange.cloudSqlProxy" . | nindent 8 }}
+      {{- else if include "password-exchange.database.usesSubchart" . }}
+      {{- $host := include "password-exchange.postgresql.fullname" . }}
+      {{- $port := .Values.database.external.port | default (dig "service" "port" 5432 (.Values.postgresql | toJson | fromJson)) | int }}
+      initContainers:
+        - name: wait-for-postgres
+          image: {{ include "password-exchange.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - bash
+            - -c
+            - until (exec 3<>/dev/tcp/{{ $host }}/{{ $port }}) 2>/dev/null; do sleep 2; done
+      {{- end }}
+      containers:
+        - name: migrate
+          image: {{ include "password-exchange.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["database", "migrate", "up"]
+          env:
+            {{- $env | trim | nindent 12 }}
+          {{- with .Values.database.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.database.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.database.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.database.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
