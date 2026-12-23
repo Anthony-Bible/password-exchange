@@ -1,0 +1,221 @@
+suite: slackbot
+templates:
+  - templates/slackbot.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+set:
+  slackbot.enabled: true
+  slackbot.siteUrl: https://pw.example.com
+  secrets.values.SLACK_SIGNING_SECRET: sig
+  secrets.values.SLACK_CLIENT_ID: cid
+  secrets.values.SLACK_CLIENT_SECRET: csec
+tests:
+  - it: is absent by default
+    set:
+      slackbot.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders a Deployment and a Service on 80 to 3000
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind: {of: Deployment}
+        documentIndex: 0
+      - equal: {path: metadata.name, value: rel-password-exchange-slackbot}
+        documentIndex: 0
+      - equal: {path: spec.replicas, value: 2}
+        documentIndex: 0
+      - matchRegex: {path: "spec.template.spec.containers[0].image", pattern: "^ghcr\\.io/anthony-bible/password-exchange-slackbot:"}
+        documentIndex: 0
+      - notExists: {path: "spec.template.spec.containers[0].args"}
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value: [{name: http, containerPort: 3000}]
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value: {httpGet: {path: /healthz, port: 3000}, initialDelaySeconds: 30, periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 3}
+        documentIndex: 0
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value: {httpGet: {path: /healthz, port: 3000}, initialDelaySeconds: 5, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 3}
+        documentIndex: 0
+      - equal:
+          path: spec.ports
+          value: [{name: http, protocol: TCP, port: 80, targetPort: 3000}]
+        documentIndex: 1
+      - notExists: {path: spec.template.spec.initContainers}
+        documentIndex: 0
+
+  # encryptionClient.py appends :50051 itself; database.py dials the value as is.
+  - it: gives encryption a bare host and database host and port
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_ENCRYPTIONSERVICE, value: rel-password-exchange-encryption}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DATABASESERVICE, value: "rel-password-exchange-database:50051"}
+
+  - it: lets both service addresses point at another release
+    documentIndex: 0
+    set:
+      slackbot.encryptionService: encryption-prod-service
+      slackbot.databaseService: database-prod-service:50051
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_ENCRYPTIONSERVICE, value: encryption-prod-service}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DATABASESERVICE, value: "database-prod-service:50051"}
+
+  - it: ends PASSWORDEXCHANGE_HOST in exactly one slash
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_HOST, value: "https://pw.example.com/"}
+
+  - it: keeps a trailing slash that is already there
+    documentIndex: 0
+    set:
+      slackbot.siteUrl: https://pw.example.com/
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_HOST, value: "https://pw.example.com/"}
+
+  - it: requires siteUrl
+    set:
+      slackbot.siteUrl: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: slackbot.siteUrl
+
+  - it: requires the Slack credentials
+    set:
+      secrets.values.SLACK_CLIENT_ID: null
+    template: templates/secret.yaml
+    templates: [templates/secret.yaml]
+    asserts:
+      - failedTemplate:
+          errorPattern: secrets.values.SLACK_CLIENT_ID is required
+
+  - it: reads Slack credentials from its own Secret
+    documentIndex: 0
+    set:
+      slackbot.slack.existingSecret: slack
+      slackbot.slack.existingSecretKeys.clientId: id
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: SLACK_SIGNING_SECRET, valueFrom: {secretKeyRef: {name: slack, key: SLACK_SIGNING_SECRET}}}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: SLACK_CLIENT_ID, valueFrom: {secretKeyRef: {name: slack, key: id}}}
+
+  - it: defaults to the database service's settings
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBDRIVER, value: postgres}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBHOST, value: pg}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBPORT, value: "5432"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_NAME, value: passwordexchange}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_SSLMODE, value: disable}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_USER, valueFrom: {secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_DBUSER}}}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_PASSWORD, valueFrom: {secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_DBPASS}}}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBMAXOPENCONNS}
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_POOL_SIZE}
+          any: true
+
+  - it: reads everything from its own database Secret, whatever the services use
+    documentIndex: 0
+    set:
+      slackbot.database.existingSecret: oauth
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBDRIVER, valueFrom: {secretKeyRef: {name: oauth, key: PASSWORDEXCHANGE_DBDRIVER}}}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBHOST, valueFrom: {secretKeyRef: {name: oauth, key: PASSWORDEXCHANGE_DBHOST}}}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBPORT, valueFrom: {secretKeyRef: {name: oauth, key: PASSWORDEXCHANGE_DBPORT}}}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_USER, valueFrom: {secretKeyRef: {name: oauth, key: OAUTHDB_USER}}}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_PASSWORD, valueFrom: {secretKeyRef: {name: oauth, key: OAUTHDB_PASSWORD}}}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_NAME, valueFrom: {secretKeyRef: {name: oauth, key: OAUTHDB_NAME}}}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_POOL_SIZE, valueFrom: {secretKeyRef: {name: oauth, key: OAUTHDB_POOL_SIZE}}}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_MAX_OVERFLOW, valueFrom: {secretKeyRef: {name: oauth, key: OAUTHDB_MAX_OVERFLOW}}}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_SSLMODE}
+          any: true
+
+  - it: supports OAUTHDB_SSLMODE from a value or a key
+    documentIndex: 0
+    set:
+      slackbot.database.existingSecret: oauth
+      slackbot.database.existingSecretKeys.sslmode: MODE
+      slackbot.database.poolSize: 3
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_SSLMODE, valueFrom: {secretKeyRef: {name: oauth, key: MODE}}}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_POOL_SIZE, value: "3"}
+
+  - it: adds the proxy sidecar and connects through it
+    documentIndex: 0
+    set:
+      slackbot.database.existingSecret: oauth
+      cloudSqlProxy.enabled: true
+      cloudSqlProxy.instanceConnectionName: p:r:i
+    asserts:
+      - equal: {path: "spec.template.spec.initContainers[0].name", value: cloud-sql-proxy}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PASSWORDEXCHANGE_DBHOST, value: 127.0.0.1}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_SSLMODE, value: disable}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTHDB_NAME, valueFrom: {secretKeyRef: {name: oauth, key: OAUTHDB_NAME}}}

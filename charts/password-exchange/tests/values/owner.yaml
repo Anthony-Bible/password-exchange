@@ -1,0 +1,49 @@
+# The owner's dev release, on top of minimal.yaml and live.yaml. Literal values:
+# the chart has no notion of a phase.
+secrets:
+  existingSecret: test-secret
+database:
+  external:
+    existingSecret: password-exchange-db-dev
+    existingSecretKeys: {user: PASSWORDEXCHANGE_DBUSER, password: PASSWORDEXCHANGE_DBPASS, name: PASSWORDEXCHANGE_DBNAME}
+rabbitmq:
+  external:
+    existingSecretKeys: {user: PASSWORDEXCHANGE_RABUSER, password: PASSWORDEXCHANGE_RABPASS, queueName: PASSWORDEXCHANGE_RABQNAME}
+email:
+  smtp:
+    from: ""
+    existingSecretKeys: {from: PASSWORDEXCHANGE_EMAILFROM}
+cloudSqlProxy:
+  enabled: true
+  instanceConnectionName: proj:region:inst
+slackbot:
+  enabled: true
+  siteUrl: https://password.exchange
+  encryptionService: encryption-prod-service
+  databaseService: database-prod-service:50051
+  containerName: slackbot
+  deployment:
+    name: slackbot-deployment
+    selectorLabels: {app: slackbot}
+  service:
+    name: slackbot-service
+    selectorLabels: {app: slackbot}
+  podLabels: {name: slackbot}
+  database:
+    existingSecret: password-exchange-db-prod
+reminder:
+  enabled: true
+  cronJob:
+    name: password-exchange-reminder-dev
+  configMap:
+    name: password-exchange-config-dev
+tests:
+  e2e:
+    argocdHook: true
+    baseUrl: https://dev.password.exchange
+    bypassHeader:
+      existingSecret: test-secret
+    chromium:
+      name: e2e-tests-abc123
+    firefox:
+      name: e2e-tests-firefox-abc123
