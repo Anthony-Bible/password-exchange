@@ -1,0 +1,80 @@
+{{- $e2e := .Values.tests.e2e }}
+{{- /* Without web and without a URL there is nothing to test. */}}
+{{- if and $e2e.enabled (or .Values.web.enabled $e2e.baseUrl) }}
+{{- $baseUrl := $e2e.baseUrl | default (printf "http://%s:%d" (include "password-exchange.serviceName" (dict "root" . "component" "web")) (int .Values.web.service.port)) }}
+{{- range $browser := list "chromium" "firefox" }}
+{{- $b := index $e2e $browser }}
+{{- $suffix := printf "-e2e-%s" $browser }}
+{{- $name := $b.name | default (printf "%s%s" (include "password-exchange.fullname" $ | trunc (sub 63 (len $suffix) | int) | trimSuffix "-") $suffix) }}
+{{- $component := printf "e2e-%s" $browser }}
+{{- $labels := merge (dict "app.kubernetes.io/component" $component) (include "password-exchange.labels" $ | fromYaml) }}
+{{- $podLabels := merge (include "password-exchange.componentSelector" (dict "root" $ "component" $component) | fromYaml) (deepCopy ($.Values.global.podLabels | default dict)) }}
+{{- $podAnnotations := merge (dict) (deepCopy ($e2e.podAnnotations | default dict)) (deepCopy ($.Values.global.podAnnotations | default dict)) }}
+{{- $hook := dict "helm.sh/hook" "test" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded" }}
+{{- if $e2e.argocdHook }}
+{{- $hook = dict "argocd.argoproj.io/hook" "PostSync" "argocd.argoproj.io/hook-delete-policy" "BeforeHookCreation" }}
+{{- end }}
+{{- $annotations := merge $hook (deepCopy ($.Values.global.commonAnnotations | default dict)) }}
+{{- $spec := include "password-exchange.e2e.podSpec" (dict "root" $ "image" $b.image "baseUrl" $baseUrl) }}
+---
+{{- if $e2e.argocdHook }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "password-exchange.stringMap" $labels | trim | nindent 4 }}
+  annotations:
+    {{- include "password-exchange.stringMap" $annotations | trim | nindent 4 }}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        {{- include "password-exchange.stringMap" $podLabels | trim | nindent 8 }}
+      {{- with $podAnnotations }}
+      annotations:
+        {{- include "password-exchange.stringMap" . | trim | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- $spec | nindent 6 }}
+{{- else }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "password-exchange.stringMap" (merge (dict) $podLabels $labels) | trim | nindent 4 }}
+  annotations:
+    {{- include "password-exchange.stringMap" (merge $annotations $podAnnotations) | trim | nindent 4 }}
+spec:
+  {{- $spec | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "password-exchange.e2e.podSpec" -}}
+{{- $root := .root -}}
+{{- $e2e := $root.Values.tests.e2e -}}
+restartPolicy: Never
+{{- with $root.Values.imagePullSecrets }}
+imagePullSecrets:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+containers:
+  - name: playwright
+    image: {{ include "password-exchange.imageRef" (dict "root" $root "image" .image) | quote }}
+    env:
+      - name: BASE_URL
+        value: {{ .baseUrl | quote }}
+      {{- with $e2e.bypassHeader.existingSecret }}
+      {{- range $key := list "E2E_BYPASS_HEADER_NAME" "E2E_BYPASS_HEADER_VALUE" }}
+      {{- include "password-exchange.keyEnv" (dict "name" $key "secretName" $e2e.bypassHeader.existingSecret "key" $key) | trim | nindent 6 }}
+      {{- end }}
+      {{- end }}
+    {{- with $e2e.resources }}
+    resources:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+{{- end }}

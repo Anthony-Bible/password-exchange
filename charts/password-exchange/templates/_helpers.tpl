@@ -73,11 +73,17 @@ app.kubernetes.io/component: {{ .component | quote }}
 {{- end }}
 
 {{- define "password-exchange.image" -}}
-{{- with .Values.image }}
+{{- include "password-exchange.imageRef" (dict "root" . "image" .Values.image) }}
+{{- end }}
+
+{{/* repository@digest, else repository:tag. Args: (dict "root" $ "image" dict). */}}
+{{- define "password-exchange.imageRef" -}}
+{{- $version := .root.Chart.AppVersion }}
+{{- with .image }}
 {{- if .digest }}
 {{- printf "%s@%s" .repository .digest }}
 {{- else }}
-{{- printf "%s:%s" .repository (.tag | default $.Chart.AppVersion) }}
+{{- printf "%s:%s" .repository (.tag | default $version) }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -112,11 +118,16 @@ Args: (dict "name" "NAME_WITHOUT_PREFIX" "secretName" s "key" k "optional" bool)
 key defaults to the full env var name.
 */}}
 {{- define "password-exchange.secretEnv" }}
-- name: PASSWORDEXCHANGE_{{ .name }}
+{{- include "password-exchange.keyEnv" (dict "name" (printf "PASSWORDEXCHANGE_%s" .name) "secretName" .secretName "key" (.key | default (printf "PASSWORDEXCHANGE_%s" .name)) "optional" .optional) }}
+{{- end }}
+
+{{/* Like secretEnv, with the env var's full name and a required key. */}}
+{{- define "password-exchange.keyEnv" }}
+- name: {{ .name }}
   valueFrom:
     secretKeyRef:
       name: {{ .secretName | quote }}
-      key: {{ .key | default (printf "PASSWORDEXCHANGE_%s" .name) | quote }}
+      key: {{ .key | quote }}
       {{- if .optional }}
       optional: true
       {{- end }}
@@ -437,7 +448,7 @@ proxy's identity.
 {{/*
 A component Deployment.
 Args: (dict "root" $ "component" name "env" yaml "ports" list "liveness" dict "readiness" dict),
-plus optional "initContainers" yaml.
+plus optional "initContainers" yaml, "image" and "pullPolicy".
 */}}
 {{- define "password-exchange.deployment" -}}
 {{- $root := .root }}
@@ -508,9 +519,12 @@ spec:
       {{- end }}
       containers:
         - name: {{ $c.containerName | default .component }}
-          image: {{ include "password-exchange.image" $root | quote }}
-          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          {{- /* Callers passing their own image also keep its entrypoint. */}}
+          image: {{ .image | default (include "password-exchange.image" $root) | quote }}
+          imagePullPolicy: {{ .pullPolicy | default $root.Values.image.pullPolicy }}
+          {{- if not .image }}
           args: [{{ .component | quote }}]
+          {{- end }}
           env:
             {{- .env | trim | nindent 12 }}
           ports:
@@ -569,4 +583,10 @@ spec:
     {{- include "password-exchange.stringMap" $selector | trim | nindent 4 }}
   ports:
     {{- toYaml .ports | nindent 4 }}
+{{- end }}
+
+{{/* The sender address, used by the email service and the reminder. */}}
+{{- define "password-exchange.emailFromEnv" }}
+{{- $smtp := .Values.email.smtp }}
+{{- include "password-exchange.setting" (dict "name" "EMAILFROM" "value" $smtp.from "key" ($smtp.existingSecretKeys | default dict).from "secretName" ($smtp.existingSecret | default .Values.secrets.existingSecret) "default" "") }}
 {{- end }}

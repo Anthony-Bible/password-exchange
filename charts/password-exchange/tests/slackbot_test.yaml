@@ -99,15 +99,6 @@ tests:
       - failedTemplate:
           errorPattern: slackbot.siteUrl
 
-  - it: requires the Slack credentials
-    set:
-      secrets.values.SLACK_CLIENT_ID: null
-    template: templates/secret.yaml
-    templates: [templates/secret.yaml]
-    asserts:
-      - failedTemplate:
-          errorPattern: secrets.values.SLACK_CLIENT_ID is required
-
   - it: reads Slack credentials from its own Secret
     documentIndex: 0
     set:
@@ -219,3 +210,21 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: OAUTHDB_NAME, valueFrom: {secretKeyRef: {name: oauth, key: OAUTHDB_NAME}}}
+---
+suite: slackbot chart-managed Secret
+templates:
+  - templates/secret.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+set:
+  slackbot.enabled: true
+  slackbot.siteUrl: https://pw.example.com
+tests:
+  - it: requires the Slack credentials
+    set:
+      secrets.values.SLACK_SIGNING_SECRET: sig
+    asserts:
+      - failedTemplate:
+          errorPattern: secrets.values.SLACK_CLIENT_ID is required

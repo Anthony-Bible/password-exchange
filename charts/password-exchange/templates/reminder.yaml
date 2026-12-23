@@ -1,0 +1,122 @@
+{{- if .Values.reminder.enabled }}
+{{- if not .Values.notifications.enabled }}
+{{- fail "reminder.enabled needs notifications.enabled: reminders are sent by email" }}
+{{- end }}
+{{- $c := .Values.reminder }}
+{{- $fullname := include "password-exchange.fullname" . }}
+{{- /* A CronJob name is limited to 52 characters. */}}
+{{- $name := $c.cronJob.name | default (printf "%s-reminder" ($fullname | trunc 43 | trimSuffix "-")) }}
+{{- $configName := $c.configMap.name | default (printf "%s-reminder-config" ($fullname | trunc 47 | trimSuffix "-")) }}
+{{- $selector := include "password-exchange.componentSelector" (dict "root" . "component" "reminder") | fromYaml }}
+{{- $labels := merge (dict "app.kubernetes.io/component" "reminder") (include "password-exchange.labels" . | fromYaml) }}
+{{- $podLabels := merge (dict) (deepCopy ($c.podLabels | default dict)) $selector (deepCopy (.Values.global.podLabels | default dict)) }}
+{{- $annotations := merge (dict) (deepCopy ($c.annotations | default dict)) (deepCopy (.Values.global.commonAnnotations | default dict)) }}
+{{- $env := include "password-exchange.reminder.env" . }}
+{{- $config := include "password-exchange.reminder.config" . }}
+{{- $podAnnotations := merge (dict "checksum/config" (printf "%s%s" $env $config | sha256sum)) (deepCopy ($c.podAnnotations | default dict)) (deepCopy (.Values.global.podAnnotations | default dict)) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $configName }}
+  labels:
+    {{- include "password-exchange.stringMap" $labels | trim | nindent 4 }}
+  {{- with .Values.global.commonAnnotations }}
+  annotations:
+    {{- include "password-exchange.stringMap" . | trim | nindent 4 }}
+  {{- end }}
+data:
+  config.yaml: |
+    {{- $config | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "password-exchange.stringMap" $labels | trim | nindent 4 }}
+  {{- with $annotations }}
+  annotations:
+    {{- include "password-exchange.stringMap" . | trim | nindent 4 }}
+  {{- end }}
+spec:
+  schedule: {{ $c.schedule | quote }}
+  concurrencyPolicy: {{ $c.concurrencyPolicy }}
+  startingDeadlineSeconds: {{ int $c.startingDeadlineSeconds }}
+  failedJobsHistoryLimit: {{ int $c.failedJobsHistoryLimit }}
+  successfulJobsHistoryLimit: {{ int $c.successfulJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: {{ int $c.ttlSecondsAfterFinished }}
+      template:
+        metadata:
+          labels:
+            {{- include "password-exchange.stringMap" $podLabels | trim | nindent 12 }}
+          annotations:
+            {{- include "password-exchange.stringMap" $podAnnotations | trim | nindent 12 }}
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: {{ $c.serviceAccountName | default (include "password-exchange.serviceAccountName" .) }}
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if .Values.cloudSqlProxy.enabled }}
+          initContainers:
+            {{- include "password-exchange.cloudSqlProxy" . | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: {{ $c.containerName | default "reminder" }}
+              image: {{ include "password-exchange.image" . | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["/app/app"]
+              args: ["reminder", "--config=/config/config.yaml"]
+              env:
+                {{- $env | trim | nindent 16 }}
+              volumeMounts:
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+              {{- with $c.resources }}
+              resources:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+          volumes:
+            - name: config
+              configMap:
+                name: {{ $configName }}
+          {{- with $c.affinity }}
+          affinity:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $c.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $c.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}
+
+{{- define "password-exchange.reminder.config" -}}
+# Minimal config for reminder service
+loglevel: {{ .Values.global.logLevel }}
+reminder:
+  enabled: true
+  checkafterhours: {{ int .Values.reminder.checkAfterHours }}
+  maxreminders: {{ int .Values.reminder.maxReminders }}
+  reminderinterval: {{ int .Values.reminder.interval }}
+{{ end }}
+
+{{- define "password-exchange.reminder.env" }}
+{{- $c := .Values.reminder }}
+{{- include "password-exchange.commonEnv" . }}
+{{- include "password-exchange.env" (list "HOST" (include "password-exchange.host" .)) }}
+{{- include "password-exchange.dbEnv" (dict "root" . "maxOpenConns" $c.dbMaxOpenConns) }}
+{{- include "password-exchange.rabbitmqEnv" . }}
+{{- include "password-exchange.emailFromEnv" . }}
+{{- include "password-exchange.env" (list "REMINDER_ENABLED" "true") }}
+{{- include "password-exchange.env" (list "REMINDER_CHECKAFTERHOURS" (int64 $c.checkAfterHours)) }}
+{{- include "password-exchange.env" (list "REMINDER_MAXREMINDERS" (int64 $c.maxReminders)) }}
+{{- include "password-exchange.env" (list "REMINDER_INTERVAL" (int64 $c.interval)) }}
+{{- end }}
