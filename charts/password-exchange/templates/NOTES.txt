@@ -12,7 +12,7 @@ The web Service is not exposed. Set ingress.enabled=true, point your own ingress
 or try it from your machine:
   kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "password-exchange.serviceName" (dict "root" . "component" "web") }} 8080:{{ int .Values.web.service.port }}
 {{- end }}
-{{- if .Values.tests.e2e.enabled }}
+{{- if and .Values.tests.e2e.enabled (not .Values.tests.e2e.argocdHook) }}
 
 `helm test {{ .Release.Name }}` runs browser tests that create and read real messages in the
 configured database. Email is not exercised. Most specs open the generated link, so they
