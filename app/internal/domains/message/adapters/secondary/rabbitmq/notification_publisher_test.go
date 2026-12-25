@@ -27,6 +27,7 @@ type stubChannel struct {
 	queueDeclareFn       func(name string, durable, autoDelete, exclusive, noWait bool, args amqp.Table) (amqp.Queue, error)
 	publishWithContextFn func(ctx context.Context, exchange, key string, mandatory, immediate bool, msg amqp.Publishing) error
 	closeFn              func() error
+	isClosedFn           func() bool
 }
 
 func newStubChannel() *stubChannel {
@@ -37,7 +38,8 @@ func newStubChannel() *stubChannel {
 		publishWithContextFn: func(_ context.Context, _, _ string, _, _ bool, _ amqp.Publishing) error {
 			return nil
 		},
-		closeFn: func() error { return nil },
+		closeFn:    func() error { return nil },
+		isClosedFn: func() bool { return false },
 	}
 }
 
@@ -49,18 +51,24 @@ func (s *stubChannel) PublishWithContext(ctx context.Context, exchange, key stri
 	return s.publishWithContextFn(ctx, exchange, key, mandatory, immediate, msg)
 }
 
-func (s *stubChannel) Close() error { return s.closeFn() }
+func (s *stubChannel) Close() error   { return s.closeFn() }
+func (s *stubChannel) IsClosed() bool { return s.isClosedFn() }
 
 // stubConnection is a test double for amqpConnection.
 type stubConnection struct {
-	closeFn func() error
+	closeFn    func() error
+	isClosedFn func() bool
 }
 
 func newStubConnection() *stubConnection {
-	return &stubConnection{closeFn: func() error { return nil }}
+	return &stubConnection{
+		closeFn:    func() error { return nil },
+		isClosedFn: func() bool { return false },
+	}
 }
 
-func (s *stubConnection) Close() error { return s.closeFn() }
+func (s *stubConnection) Close() error   { return s.closeFn() }
+func (s *stubConnection) IsClosed() bool { return s.isClosedFn() }
 
 // ---------------------------------------------------------------------------
 // Helpers

@@ -6,14 +6,15 @@ import (
 	"github.com/Anthony-Bible/password-exchange/app/internal/domains/message/ports/secondary"
 )
 
-// publisher is a notification adapter that holds a connection.
+// publisher is a notification adapter that may hold a connection.
 type publisher interface {
 	secondary.NotificationServicePort
 	Close() error
 }
 
 // newNotificationService returns the notification adapter and its cleanup
-// function. dial is only called when notifications are enabled.
+// function. dial is only called when notifications are enabled; its error means
+// the configuration is unusable, not that the broker is down.
 func newNotificationService(
 	enabled bool,
 	cfg rabbitMQAdapter.NotificationConfig,
@@ -29,7 +30,8 @@ func newNotificationService(
 	return p, func() { _ = p.Close() }, nil
 }
 
-// dialRabbitMQ connects the RabbitMQ notification publisher.
+// dialRabbitMQ creates the RabbitMQ notification publisher, which connects on
+// first use.
 func dialRabbitMQ(cfg rabbitMQAdapter.NotificationConfig) (publisher, error) {
 	p, err := rabbitMQAdapter.NewNotificationPublisher(cfg)
 	if err != nil {
