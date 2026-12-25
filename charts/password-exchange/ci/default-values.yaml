@@ -1,0 +1,52 @@
+# Full install on kind with the demo Postgres and RabbitMQ (`ct install`).
+# Every credential here is a throwaway for a cluster that is deleted afterwards.
+config:
+  # Served by .github/chart-ci/tls-proxy.yaml.
+  baseUrl: https://tls.ci-tls.svc
+secrets:
+  values:
+    PASSWORDEXCHANGE_DBUSER: ci-db-user
+    PASSWORDEXCHANGE_DBPASS: ci-db-password
+    PASSWORDEXCHANGE_RABUSER: ci-rabbit-user
+    PASSWORDEXCHANGE_RABPASS: ci-rabbit-password
+    PASSWORDEXCHANGE_EMAILUSER: ci-smtp-user
+    PASSWORDEXCHANGE_EMAILPASS: ci-smtp-password
+postgresql:
+  enabled: true
+  storage:
+    # emptyDir instead of a PersistentVolumeClaim.
+    requestedSize: ""
+  settings:
+    superuserPassword:
+      value: ci-superuser-password
+  userDatabase:
+    user:
+      value: ci-db-user
+    password:
+      value: ci-db-password
+rabbitmqsubchart:
+  enabled: true
+  authentication:
+    user:
+      value: ci-rabbit-user
+    password:
+      value: ci-rabbit-password
+    erlangCookie:
+      value: ci-erlang-cookie
+email:
+  replicaCount: 1
+  smtp:
+    # Nothing is sent: the browser tests stub the notify request.
+    host: smtp.invalid
+web:
+  replicaCount: 1
+  service:
+    # The TLS proxy's upstream.
+    name: pwx-web
+encryption:
+  replicaCount: 1
+database:
+  replicaCount: 1
+tests:
+  e2e:
+    baseUrl: https://tls.ci-tls.svc

@@ -1,0 +1,14 @@
+name: Set up Helm for the chart
+description: Install a pinned Helm and download the chart's dependencies.
+runs:
+  using: composite
+  steps:
+    - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      with:
+        # renovate: datasource=github-releases depName=helm/helm
+        version: v4.3.3
+    # Needed to lint, render, test or package, even with the subcharts disabled.
+    - shell: bash
+      run: |
+        helm repo add groundhog2k https://groundhog2k.github.io/helm-charts
+        helm dependency build charts/password-exchange

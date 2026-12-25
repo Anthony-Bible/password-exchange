@@ -1,0 +1,50 @@
+# Everything optional switched on, for lint and kubeconform only. The install job
+# removes this file before `ct install`: there are no real Slack credentials in CI
+# and no Cloud SQL instance.
+config:
+  baseUrl: https://pw.example.com
+secrets:
+  values:
+    PASSWORDEXCHANGE_DBUSER: ci-db-user
+    PASSWORDEXCHANGE_DBPASS: ci-db-password
+    PASSWORDEXCHANGE_RABUSER: ci-rabbit-user
+    PASSWORDEXCHANGE_RABPASS: ci-rabbit-password
+    PASSWORDEXCHANGE_EMAILUSER: ci-smtp-user
+    PASSWORDEXCHANGE_EMAILPASS: ci-smtp-password
+    PASSWORDEXCHANGE_OBJECTSTORAGEACCESSKEY: ci-access-key
+    PASSWORDEXCHANGE_OBJECTSTORAGESECRETKEY: ci-secret-key
+    SLACK_SIGNING_SECRET: ci-signing-secret
+    SLACK_CLIENT_ID: ci-client-id
+    SLACK_CLIENT_SECRET: ci-client-secret
+    PASSWORDEXCHANGE_DBDRIVER: postgresql
+    PASSWORDEXCHANGE_DBHOST: postgres.example.com
+    PASSWORDEXCHANGE_DBPORT: "5432"
+    OAUTHDB_USER: ci-oauth-user
+    OAUTHDB_PASSWORD: ci-oauth-password
+    OAUTHDB_NAME: oauth
+    OAUTHDB_POOL_SIZE: "1"
+    OAUTHDB_MAX_OVERFLOW: "0"
+objectStorage:
+  enabled: true
+  endpoint: s3.example.com
+  bucket: uploads
+ingress:
+  enabled: true
+cloudSqlProxy:
+  enabled: true
+  instanceConnectionName: project:region:instance
+rabbitmq:
+  external:
+    host: rabbitmq.example.com
+email:
+  smtp:
+    host: smtp.example.com
+    from: noreply@example.com
+slackbot:
+  enabled: true
+  siteUrl: https://pw.example.com
+reminder:
+  enabled: true
+tests:
+  e2e:
+    argocdHook: true
