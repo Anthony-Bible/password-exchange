@@ -1,0 +1,67 @@
+suite: owner release
+templates:
+  - templates/serviceaccount.yaml
+  - templates/web.deployment.yaml
+  - templates/slackbot.yaml
+  - templates/reminder.yaml
+  - templates/e2e.yaml
+release:
+  name: password-exchange
+values:
+  - values/minimal.yaml
+  - values/live.yaml
+  - values/owner.yaml
+tests:
+  - it: renders no ServiceAccount and uses the existing one
+    template: templates/serviceaccount.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: runs web under it
+    template: templates/web.deployment.yaml
+    asserts:
+      - equal: {path: spec.template.spec.serviceAccountName, value: password-exchange}
+
+  - it: keeps the live slackbot names, selectors and database Secret
+    template: templates/slackbot.yaml
+    asserts:
+      - equal: {path: metadata.name, value: slackbot-deployment}
+        documentIndex: 0
+      - equal: {path: spec.selector.matchLabels, value: {app: slackbot}}
+        documentIndex: 0
+      - equal: {path: spec.template.spec.serviceAccountName, value: password-exchange}
+        documentIndex: 0
+      - equal: {path: "spec.template.spec.containers[0].name", value: slackbot}
+        documentIndex: 0
+      - contains: {path: "spec.template.spec.containers[0].env", content: {name: OAUTHDB_NAME, valueFrom: {secretKeyRef: {name: password-exchange-db-prod, key: OAUTHDB_NAME}}}}
+        documentIndex: 0
+      - contains: {path: "spec.template.spec.containers[0].env", content: {name: SLACK_CLIENT_ID, valueFrom: {secretKeyRef: {name: test-secret, key: SLACK_CLIENT_ID}}}}
+        documentIndex: 0
+      - equal: {path: metadata.name, value: slackbot-service}
+        documentIndex: 1
+      - equal: {path: spec.selector, value: {app: slackbot}}
+        documentIndex: 1
+
+  - it: keeps the live reminder names and reads database and queue names from Secrets
+    template: templates/reminder.yaml
+    asserts:
+      - equal: {path: metadata.name, value: password-exchange-config-dev}
+        documentIndex: 0
+      - equal: {path: metadata.name, value: password-exchange-reminder-dev}
+        documentIndex: 1
+      - equal: {path: spec.jobTemplate.spec.template.spec.serviceAccountName, value: password-exchange}
+        documentIndex: 1
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_DBNAME, valueFrom: {secretKeyRef: {name: password-exchange-db-dev, key: PASSWORDEXCHANGE_DBNAME}}}}
+        documentIndex: 1
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_RABQNAME, valueFrom: {secretKeyRef: {name: test-secret, key: PASSWORDEXCHANGE_RABQNAME}}}}
+        documentIndex: 1
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_EMAILFROM, valueFrom: {secretKeyRef: {name: test-secret, key: PASSWORDEXCHANGE_EMAILFROM}}}}
+        documentIndex: 1
+
+  - it: keeps the live e2e Job names
+    template: templates/e2e.yaml
+    asserts:
+      - equal: {path: metadata.name, value: e2e-tests-abc123}
+        documentIndex: 0
+      - equal: {path: metadata.name, value: e2e-tests-firefox-abc123}
+        documentIndex: 1

@@ -1,0 +1,121 @@
+suite: reminder CronJob
+templates:
+  - templates/reminder.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+set:
+  reminder.enabled: true
+tests:
+  - it: is absent by default
+    set:
+      reminder.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders today's ConfigMap and CronJob numbers
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal: {path: metadata.name, value: rel-password-exchange-reminder-config}
+        documentIndex: 0
+      - equal:
+          path: data["config.yaml"]
+          value: |
+            # Minimal config for reminder service
+            loglevel: info
+            reminder:
+              enabled: true
+              checkafterhours: 24
+              maxreminders: 3
+              reminderinterval: 24
+        documentIndex: 0
+      - isKind: {of: CronJob}
+        documentIndex: 1
+      - equal: {path: metadata.name, value: rel-password-exchange-reminder}
+        documentIndex: 1
+      - equal: {path: spec.schedule, value: "*/10 * * * *"}
+        documentIndex: 1
+      - equal: {path: spec.concurrencyPolicy, value: Forbid}
+        documentIndex: 1
+      - equal: {path: spec.startingDeadlineSeconds, value: 300}
+        documentIndex: 1
+      - equal: {path: spec.failedJobsHistoryLimit, value: 3}
+        documentIndex: 1
+      - equal: {path: spec.successfulJobsHistoryLimit, value: 1}
+        documentIndex: 1
+      - equal: {path: spec.jobTemplate.spec.ttlSecondsAfterFinished, value: 21600}
+        documentIndex: 1
+      - equal: {path: spec.jobTemplate.spec.template.spec.restartPolicy, value: OnFailure}
+        documentIndex: 1
+      - equal: {path: "spec.jobTemplate.spec.template.spec.containers[0].command", value: [/app/app]}
+        documentIndex: 1
+      - equal: {path: "spec.jobTemplate.spec.template.spec.containers[0].args", value: [reminder, --config=/config/config.yaml]}
+        documentIndex: 1
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].resources
+          value: {requests: {memory: 64Mi, cpu: 50m}, limits: {memory: 128Mi, cpu: 100m}}
+        documentIndex: 1
+      - equal: {path: "spec.jobTemplate.spec.template.spec.volumes[0].configMap.name", value: rel-password-exchange-reminder-config}
+        documentIndex: 1
+
+  - it: passes every setting the reminder reads
+    documentIndex: 1
+    asserts:
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_HOST, value: pw.example.com}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_LOGLEVEL, value: info}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_RUNNINGENVIRONMENT, value: prod}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_DBDRIVER, value: postgres}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_DBHOST, value: pg}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_DBPORT, value: "5432"}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_DBNAME, value: passwordexchange}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_DBSSLMODE, value: disable}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_DBMAXOPENCONNS, value: "1"}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_DBUSER, valueFrom: {secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_DBUSER}}}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_DBPASS, valueFrom: {secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_DBPASS}}}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_RABHOST, value: mq}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_RABPORT, value: "5672"}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_RABQNAME, value: password-exchange}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_RABUSER, valueFrom: {secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_RABUSER}}}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_RABPASS, valueFrom: {secretKeyRef: {name: rel-password-exchange, key: PASSWORDEXCHANGE_RABPASS}}}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_EMAILFROM, value: ""}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_REMINDER_ENABLED, value: "true"}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_REMINDER_CHECKAFTERHOURS, value: "24"}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_REMINDER_MAXREMINDERS, value: "3"}}
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_REMINDER_INTERVAL, value: "24"}}
+
+  - it: makes every number a value, in the env and the ConfigMap
+    set:
+      reminder.schedule: "0 * * * *"
+      reminder.checkAfterHours: 48
+      reminder.interval: 12
+      reminder.dbMaxOpenConns: 2
+    asserts:
+      - matchRegex: {path: 'data["config.yaml"]', pattern: "checkafterhours: 48"}
+        documentIndex: 0
+      - matchRegex: {path: 'data["config.yaml"]', pattern: "reminderinterval: 12"}
+        documentIndex: 0
+      - equal: {path: spec.schedule, value: "0 * * * *"}
+        documentIndex: 1
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_REMINDER_INTERVAL, value: "12"}}
+        documentIndex: 1
+      - contains: {path: "spec.jobTemplate.spec.template.spec.containers[0].env", content: {name: PASSWORDEXCHANGE_DBMAXOPENCONNS, value: "2"}}
+        documentIndex: 1
+
+  - it: adds the proxy sidecar only when enabled
+    documentIndex: 1
+    set:
+      cloudSqlProxy.enabled: true
+      cloudSqlProxy.instanceConnectionName: p:r:i
+    asserts:
+      - equal: {path: "spec.jobTemplate.spec.template.spec.initContainers[0].name", value: cloud-sql-proxy}
+      - equal: {path: "spec.jobTemplate.spec.template.spec.initContainers[0].restartPolicy", value: Always}
+
+  - it: fails without notifications
+    set:
+      notifications.enabled: false
+    asserts:
+      - failedTemplate:
+          errorPattern: reminder.enabled needs notifications.enabled

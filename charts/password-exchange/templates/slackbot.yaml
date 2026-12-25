@@ -1,0 +1,25 @@
+{{- if .Values.slackbot.enabled }}
+{{- $c := .Values.slackbot }}
+{{- $initContainers := "" }}
+{{- if .Values.cloudSqlProxy.enabled }}
+{{- $initContainers = include "password-exchange.cloudSqlProxy" . }}
+{{- end }}
+{{- $image := include "password-exchange.imageRef" (dict "root" . "image" $c.image) }}
+{{- include "password-exchange.deployment" (dict
+  "root" .
+  "component" "slackbot"
+  "image" $image
+  "pullPolicy" $c.image.pullPolicy
+  "env" (include "password-exchange.slackbot.env" .)
+  "initContainers" $initContainers
+  "ports" (list (dict "name" "http" "containerPort" 3000))
+  "liveness" (include "password-exchange.liveness" (dict "httpGet" (dict "path" "/healthz" "port" 3000)) | fromYaml)
+  "readiness" (include "password-exchange.readiness" (dict "httpGet" (dict "path" "/healthz" "port" 3000)) | fromYaml)
+) }}
+---
+{{- include "password-exchange.service" (dict
+  "root" .
+  "component" "slackbot"
+  "ports" (list (dict "name" "http" "protocol" "TCP" "port" (int $c.service.port) "targetPort" 3000))
+) }}
+{{- end }}

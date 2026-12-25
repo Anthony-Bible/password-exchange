@@ -23,5 +23,5 @@
 {{- include "password-exchange.setting" (dict "name" "EMAILPORT" "value" $smtp.port "key" $keys.port "secretName" $settings "default" 587) }}
 {{- include "password-exchange.secretEnv" (dict "name" "EMAILUSER" "secretName" $credentials.secret "key" $credentials.userKey) }}
 {{- include "password-exchange.secretEnv" (dict "name" "EMAILPASS" "secretName" $credentials.secret "key" $credentials.passwordKey) }}
-{{- include "password-exchange.setting" (dict "name" "EMAILFROM" "value" $smtp.from "key" $keys.from "secretName" $settings "default" "") }}
+{{- include "password-exchange.emailFromEnv" . }}
 {{- end }}

@@ -349,3 +349,149 @@ email:
       host: ""
       port: ""
       from: ""
+
+# The Slack bot. One Slack app means one slackbot: enable it in one release only.
+slackbot:
+  enabled: false
+  replicaCount: 2
+  image:
+    repository: ghcr.io/anthony-bible/password-exchange-slackbot
+    # Defaults to the chart's appVersion.
+    tag: ""
+    # "sha256:...". Wins over tag when set.
+    digest: ""
+    pullPolicy: IfNotPresent
+  # Public URL the bot builds decrypt links from, required, e.g. https://pw.example.com
+  siteUrl: ""
+  # Encryption service host name without a port (the bot always uses 50051).
+  # Empty: this release's. Set both addresses to use another release's services.
+  encryptionService: ""
+  # Database service as host:port. Empty: this release's.
+  databaseService: ""
+  slack:
+    # Secret with the Slack app's credentials. Empty: they are read from
+    # secrets.existingSecret, or the chart's Secret (secrets.values).
+    existingSecret: ""
+    # Empty: SLACK_SIGNING_SECRET, SLACK_CLIENT_ID and SLACK_CLIENT_SECRET.
+    existingSecretKeys:
+      signingSecret: ""
+      clientId: ""
+      clientSecret: ""
+  # Database holding the Slack OAuth installations.
+  database:
+    # Secret describing that database. When set, nothing is taken from `database`
+    # above. Empty: the database service's settings and credentials.
+    existingSecret: ""
+    # Key names in existingSecret. Empty: PASSWORDEXCHANGE_DBDRIVER,
+    # PASSWORDEXCHANGE_DBHOST, PASSWORDEXCHANGE_DBPORT, OAUTHDB_USER,
+    # OAUTHDB_PASSWORD, OAUTHDB_NAME, OAUTHDB_POOL_SIZE, OAUTHDB_MAX_OVERFLOW.
+    # sslmode is read only when named.
+    existingSecretKeys:
+      driver: ""
+      host: ""
+      port: ""
+      user: ""
+      password: ""
+      name: ""
+      poolSize: ""
+      maxOverflow: ""
+      sslmode: ""
+    # A value set here wins. With cloudSqlProxy, host and port default to the proxy.
+    host: ""
+    port: ""
+    name: ""
+    # OAUTHDB_SSLMODE: disable | require | verify-ca | verify-full.
+    sslmode: ""
+    # Connections per pod. Empty without existingSecret: the bot's default (1 and 0).
+    poolSize: ""
+    maxOverflow: ""
+  resources: {}
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  podAntiAffinity: soft
+  podLabels: {}
+  podAnnotations: {}
+  annotations: {}
+  containerName: ""
+  serviceAccountName: ""
+  deployment:
+    name: ""
+    selectorLabels: {}
+  service:
+    name: ""
+    selectorLabels: {}
+    type: ClusterIP
+    port: 80
+    annotations: {}
+
+# Emails recipients about unread messages. Needs notifications.enabled.
+reminder:
+  enabled: false
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  failedJobsHistoryLimit: 3
+  successfulJobsHistoryLimit: 1
+  ttlSecondsAfterFinished: 21600
+  # Hours before the first reminder.
+  checkAfterHours: 24
+  maxReminders: 3
+  # Hours between reminders.
+  interval: 24
+  dbMaxOpenConns: 1
+  resources:
+    requests:
+      memory: 64Mi
+      cpu: 50m
+    limits:
+      memory: 128Mi
+      cpu: 100m
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  podLabels: {}
+  podAnnotations: {}
+  annotations: {}
+  containerName: ""
+  serviceAccountName: ""
+  # Set to keep the names of an existing install.
+  cronJob:
+    name: ""
+  configMap:
+    name: ""
+
+tests:
+  # Browser tests run by `helm test`. They create and read real messages in the
+  # target database; email is not exercised. Most specs open the generated link,
+  # which is always https://<config.baseUrl host>/..., so that must be reachable.
+  e2e:
+    enabled: true
+    # Render ArgoCD PostSync Jobs instead of `helm test` Pods.
+    argocdHook: false
+    # Empty: the in-cluster web Service.
+    baseUrl: ""
+    bypassHeader:
+      # Secret with E2E_BYPASS_HEADER_NAME and E2E_BYPASS_HEADER_VALUE. Empty: none.
+      existingSecret: ""
+    resources:
+      requests:
+        memory: 512Mi
+        cpu: 250m
+      limits:
+        memory: 2Gi
+        cpu: 1000m
+    podAnnotations: {}
+    chromium:
+      # Empty: <release prefix>-e2e-chromium.
+      name: ""
+      image:
+        repository: ghcr.io/anthony-bible/password-exchange-e2e
+        tag: ""
+        digest: ""
+    firefox:
+      name: ""
+      image:
+        repository: ghcr.io/anthony-bible/password-exchange-e2e-firefox
+        tag: ""
+        digest: ""

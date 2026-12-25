@@ -1,0 +1,66 @@
+suite: e2e tests
+templates:
+  - templates/e2e.yaml
+release:
+  name: rel
+values:
+  - values/minimal.yaml
+tests:
+  - it: renders one test hook Pod per browser against the web Service
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind: {of: Pod}
+      - equal: {path: 'metadata.annotations["helm.sh/hook"]', value: test}
+      - equal: {path: 'metadata.annotations["helm.sh/hook-delete-policy"]', value: "before-hook-creation,hook-succeeded"}
+      - equal: {path: spec.restartPolicy, value: Never}
+      - contains:
+          path: spec.containers[0].env
+          content: {name: BASE_URL, value: "http://rel-password-exchange-web:80"}
+      - lengthEqual: {path: "spec.containers[0].env", count: 1}
+      - equal:
+          path: spec.containers[0].resources
+          value: {requests: {memory: 512Mi, cpu: 250m}, limits: {memory: 2Gi, cpu: 1000m}}
+      - equal: {path: metadata.name, value: rel-password-exchange-e2e-chromium}
+        documentIndex: 0
+      - matchRegex: {path: "spec.containers[0].image", pattern: "/password-exchange-e2e:"}
+        documentIndex: 0
+      - matchRegex: {path: "spec.containers[0].image", pattern: "/password-exchange-e2e-firefox:"}
+        documentIndex: 1
+
+  - it: takes a public URL and a bypass header Secret
+    set:
+      tests.e2e.baseUrl: https://dev.password.exchange
+      tests.e2e.bypassHeader.existingSecret: test-secret
+    asserts:
+      - contains:
+          path: spec.containers[0].env
+          content: {name: BASE_URL, value: "https://dev.password.exchange"}
+      - contains:
+          path: spec.containers[0].env
+          content: {name: E2E_BYPASS_HEADER_NAME, valueFrom: {secretKeyRef: {name: test-secret, key: E2E_BYPASS_HEADER_NAME}}}
+      - contains:
+          path: spec.containers[0].env
+          content: {name: E2E_BYPASS_HEADER_VALUE, valueFrom: {secretKeyRef: {name: test-secret, key: E2E_BYPASS_HEADER_VALUE}}}
+
+  - it: becomes today's ArgoCD PostSync Jobs
+    set:
+      tests.e2e.argocdHook: true
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind: {of: Job}
+      - equal:
+          path: metadata.annotations
+          value: {argocd.argoproj.io/hook: PostSync, argocd.argoproj.io/hook-delete-policy: BeforeHookCreation}
+      - equal: {path: spec.backoffLimit, value: 0}
+      - equal: {path: spec.ttlSecondsAfterFinished, value: 3600}
+      - equal: {path: spec.template.spec.restartPolicy, value: Never}
+      - equal: {path: "spec.template.spec.containers[0].name", value: playwright}
+
+  - it: can be turned off
+    set:
+      tests.e2e.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
