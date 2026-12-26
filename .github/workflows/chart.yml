@@ -200,9 +200,15 @@ jobs:
             kind load docker-image --name chart-ci password-exchange:ci
           fi
           # The default builder, unlike the buildx one, can see local images.
-          docker buildx build --builder default --load --build-arg BASE="${chromium}" -t e2e-chromium:ci .github/chart-ci/e2e
-          docker buildx build --builder default --load --build-arg BASE="${firefox}" -t e2e-firefox:ci .github/chart-ci/e2e
-          kind load docker-image --name chart-ci e2e-chromium:ci e2e-firefox:ci
+          # The ci/*-values.yaml files choose between these two tags.
+          for browser in chromium firefox; do
+            docker buildx build --builder default --load --build-arg BASE="${!browser}" \
+              -t "e2e-${browser}:ci" .github/chart-ci/e2e
+            docker buildx build --builder default --load --build-arg BASE="${!browser}" \
+              --build-arg NO_EMAIL=1 -t "e2e-${browser}:ci-no-email" .github/chart-ci/e2e
+          done
+          kind load docker-image --name chart-ci e2e-chromium:ci e2e-firefox:ci \
+            e2e-chromium:ci-no-email e2e-firefox:ci-no-email
 
       - name: Start the TLS proxy
         run: |
@@ -227,7 +233,7 @@ jobs:
             --namespace pwx \
             --chart-repos groundhog2k=https://groundhog2k.github.io/helm-charts \
             --helm-extra-args "--timeout 8m" \
-            --helm-extra-set-args "${app} --set=tests.e2e.chromium.image.repository=e2e-chromium,tests.e2e.chromium.image.tag=ci,tests.e2e.firefox.image.repository=e2e-firefox,tests.e2e.firefox.image.tag=ci" \
+            --helm-extra-set-args "${app} --set=tests.e2e.chromium.image.repository=e2e-chromium,tests.e2e.firefox.image.repository=e2e-firefox" \
             2>&1 | tee "${RUNNER_TEMP}/ct-install.log"
 
       - name: Collect cluster state
@@ -304,7 +310,23 @@ jobs:
             echo "::error::no digest in the helm push output"
             exit 1
           fi
-          cosign sign --yes "${REGISTRY_REPO}/password-exchange@${digest}"
+          ref="${REGISTRY_REPO}/password-exchange@${digest}"
+          # A re-run refuses to push this version again, so retry here.
+          signed=
+          for attempt in 1 2 3; do
+            if cosign sign --yes "${ref}"; then
+              signed=1
+              break
+            fi
+            sleep $((attempt * 20))
+          done
+          if [[ -z "${signed}" ]]; then
+            echo "::error::chart ${VERSION} is pushed but unsigned: delete that version of the charts/password-exchange package, then re-run this job"
+            exit 1
+          fi
+          cosign verify "${ref}" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/chart.yml@refs/tags/${GITHUB_REF_NAME}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
           {
             echo "Published \`oci://${REGISTRY_REPO}/password-exchange\` version \`${VERSION}\`"
             echo

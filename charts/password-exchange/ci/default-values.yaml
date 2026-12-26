@@ -50,3 +50,10 @@ database:
 tests:
   e2e:
     baseUrl: https://tls.ci-tls.svc
+    # Built by .github/workflows/chart.yml.
+    chromium:
+      image:
+        tag: ci
+    firefox:
+      image:
+        tag: ci

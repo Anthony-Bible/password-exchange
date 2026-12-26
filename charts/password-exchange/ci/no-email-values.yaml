@@ -34,3 +34,11 @@ database:
 tests:
   e2e:
     baseUrl: https://tls.ci-tls.svc
+    # Built by .github/workflows/chart.yml.
+    # Skips the specs that need the email notification UI.
+    chromium:
+      image:
+        tag: ci-no-email
+    firefox:
+      image:
+        tag: ci-no-email
