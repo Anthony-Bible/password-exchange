@@ -281,6 +281,12 @@ docker build -t slackbot -f slackbot/Dockerfile .
 ---
 ## Running
 
+### Kubernetes with Helm
+
+The [Helm chart](charts/password-exchange/README.md) documents installing on Kubernetes.
+`helm show values oci://ghcr.io/anthony-bible/charts/password-exchange --version X.Y.Z`
+prints every setting of a released version.
+
 ### Prerequisites
 Currently we only support Kubernetes. If you don't have a Kubernetes cluster, you have two options:
 - **Docker Desktop**: [Enable local Kubernetes](https://docs.docker.com/desktop/kubernetes/)
