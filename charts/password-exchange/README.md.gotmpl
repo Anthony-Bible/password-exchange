@@ -1,0 +1,294 @@
+# password-exchange
+
+{{ template "chart.description" . }}
+
+The chart is published as an OCI artifact at
+`oci://ghcr.io/anthony-bible/charts/password-exchange`, one version per release tag
+(`vX.Y.Z` publishes chart `X.Y.Z`). Replace `X.Y.Z` below with a released version.
+
+- [Requirements](#requirements-for-every-install)
+- [Install](#install)
+- [Demo install](#demo-install-not-for-production)
+- [Secrets](#secrets)
+- [Your own Postgres](#your-own-postgres)
+- [Your own RabbitMQ and SMTP](#your-own-rabbitmq-and-smtp)
+- [Slack bot](#slack-bot)
+- [Upgrading](#upgrading)
+- [`helm test`](#helm-test)
+- [Verifying the signature](#verifying-the-signature)
+- [Installing from source](#installing-from-source)
+- [Values](#values)
+
+## Requirements for every install
+
+- **HTTPS.** `config.baseUrl` is required and must be `https://host[:port]` with no path.
+  Decrypt links are always built with `https://`, and the browser needs a secure origin.
+  The chart provides no TLS: terminate it in an ingress or load balancer in front of the
+  web Service. `ingress.enabled` is off by default.
+- **Credentials**, in a Secret you manage or one the chart creates. See [Secrets](#secrets).
+- **A Postgres database**: yours (`database.external`, or `cloudSqlProxy`) or the demo subchart.
+- **For email**, a RabbitMQ broker and an SMTP server. Or set `notifications.enabled=false`,
+  and no email is offered or sent (requests that ask for a notification get a 400).
+
+## Install
+
+See every value, then install with your own file:
+
+```bash
+helm show values oci://ghcr.io/anthony-bible/charts/password-exchange --version X.Y.Z
+
+helm install pwx oci://ghcr.io/anthony-bible/charts/password-exchange \
+  --version X.Y.Z --namespace password-exchange --create-namespace -f my-values.yaml
+```
+
+Without an ingress you can reach the pages with a port-forward (`helm install` prints the
+command). The links the app generates still point at `config.baseUrl`.
+
+## Demo install (not for production)
+
+The optional subcharts run a single Postgres and a single RabbitMQ next to the app. They
+have no high availability and no backups, the broker loses queued messages when its pod
+is replaced, and the RabbitMQ subchart writes its login into a ConfigMap. The broker needs a
+user (not `guest`), a password and an Erlang cookie; the chart generates none. The passwords
+below are placeholders, and they end up in the Helm release history.
+
+```yaml
+# demo-values.yaml
+config:
+  baseUrl: https://pw.example.com
+postgresql:
+  enabled: true
+  settings:
+    superuserPassword:
+      value: change-me-superuser
+  userDatabase:
+    user:
+      value: pwx
+    password:
+      value: change-me-database
+rabbitmqsubchart:
+  enabled: true
+  authentication:
+    user:
+      value: pwx
+    password:
+      value: change-me-broker
+    erlangCookie:
+      value: change-me-cookie
+email:
+  smtp:
+    host: smtp.example.com
+    from: no-reply@example.com
+secrets:
+  values:
+    PASSWORDEXCHANGE_EMAILUSER: smtp-user
+    PASSWORDEXCHANGE_EMAILPASS: change-me-smtp
+```
+
+```bash
+helm install pwx oci://ghcr.io/anthony-bible/charts/password-exchange \
+  --version X.Y.Z -f demo-values.yaml
+```
+
+No SMTP server? Set `notifications.enabled: false` and drop `rabbitmqsubchart`, `email`
+and `secrets`.
+
+The demo Postgres keeps its data in a 1Gi PersistentVolumeClaim, which `helm uninstall`
+leaves behind.
+
+## Secrets
+
+Set `secrets.existingSecret` to a Secret you manage. Otherwise the chart creates one from
+`secrets.values`, which is meant for demos and CI because Helm stores it in the release
+history. With a chart-created Secret, rendering fails and names any required key that is
+missing.
+
+| Key | Needed for |
+| --- | --- |
+| `PASSWORDEXCHANGE_DBUSER`, `PASSWORDEXCHANGE_DBPASS` | database (unless `database.external.existingSecret` or the demo Postgres supplies them) |
+| `PASSWORDEXCHANGE_RABUSER`, `PASSWORDEXCHANGE_RABPASS` | notifications (unless `rabbitmq.external.existingSecret` or the demo broker supplies them) |
+| `PASSWORDEXCHANGE_EMAILUSER`, `PASSWORDEXCHANGE_EMAILPASS` | notifications (unless `email.smtp.existingSecret` supplies them) |
+| `PASSWORDEXCHANGE_OBJECTSTORAGEACCESSKEY`, `PASSWORDEXCHANGE_OBJECTSTORAGESECRETKEY` | file uploads (`objectStorage.enabled`) |
+| `PASSWORDEXCHANGE_TURNSTILE_SECRET` | optional captcha; without it the captcha is off. The key name is `config.turnstileSecretKey` |
+| `SLACK_SIGNING_SECRET`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` | Slack bot (unless `slackbot.slack.existingSecret` supplies them) |
+
+Host names, ports and other connection settings for the database, RabbitMQ and SMTP can also
+be read from your Secret: leave the value empty and name the key in the matching
+`existingSecretKeys`. The object storage endpoint and bucket cannot.
+
+The RabbitMQ user and password go into a URL unescaped, so avoid `@ : / ? # %` in them.
+
+Pods do not restart when the contents of a Secret you manage change. After rotating a
+credential:
+
+```bash
+kubectl rollout restart deploy -n password-exchange -l app.kubernetes.io/instance=pwx
+```
+
+## Your own Postgres
+
+```bash
+kubectl create secret generic pwx-db -n password-exchange \
+  --from-literal=username=pwx --from-literal=password='...'
+```
+
+```yaml
+database:
+  external:
+    host: postgres.example.internal
+    port: 5432               # default
+    name: passwordexchange   # default
+    sslmode: require         # default: disable
+    existingSecret: pwx-db   # keys: username, password
+```
+
+Other key names go in `database.external.existingSecretKeys.user` and `.password`. The host,
+port, name and sslmode can also come from that Secret (or from `secrets.existingSecret`):
+leave the value empty and name the key in `existingSecretKeys`.
+
+`sslmode: require` encrypts without verifying the server certificate. `verify-ca` and
+`verify-full` need a CA file that the chart does not mount.
+
+### Cloud SQL
+
+`cloudSqlProxy.enabled` with `cloudSqlProxy.instanceConnectionName` adds the Cloud SQL Auth
+Proxy as a native sidecar (Kubernetes 1.29 or newer). `database.external` host, port and
+sslmode are then ignored.
+
+### Migrations
+
+`database.migrations.mode` is `hook` by default: a Job migrates the schema on install and
+upgrade. `startup` makes the database service migrate when it starts, and `none` leaves it
+to you. Use `startup` if you render with `helm template`.
+
+The Job runs before the install, except with the demo Postgres, or with `cloudSqlProxy`
+and the chart's ServiceAccount: then it runs after, because it needs what the install
+creates. Two consequences:
+
+- When you turn either of those on for an existing release, do that upgrade with
+  `database.migrations.mode=startup`. This is a precaution that has not been reproduced.
+- Argo CD runs a `pre-upgrade` hook before syncing, including on the first sync. In the two
+  cases above, use `startup`, or set `argocd.argoproj.io/hook: PostSync` in
+  `database.migrations.job.annotations`.
+
+## Your own RabbitMQ and SMTP
+
+```bash
+kubectl create secret generic pwx-mq -n password-exchange \
+  --from-literal=username=pwx --from-literal=password='...'
+kubectl create secret generic pwx-smtp -n password-exchange \
+  --from-literal=user=smtp-user --from-literal=pass='...'
+```
+
+```yaml
+rabbitmq:
+  external:
+    host: rabbitmq.example.internal
+    port: 5672                   # default
+    queueName: password-exchange # default
+    existingSecret: pwx-mq       # keys: username, password
+email:
+  smtp:
+    host: smtp.example.com
+    port: 587                    # default
+    from: no-reply@example.com
+    existingSecret: pwx-smtp     # keys: user, pass
+```
+
+If you already have a queue, keep its name. Releases sharing a broker need different
+queue names. An empty broker host fails; the web service starts and stays ready while the
+broker is unreachable, but notifications requested during an outage are lost.
+
+`reminder.enabled` adds a CronJob that reminds recipients about unread messages. It needs
+notifications, and `reminder.interval` sets the hours between reminders.
+
+## Slack bot
+
+```yaml
+slackbot:
+  enabled: true
+  siteUrl: https://pw.example.com
+  slack:
+    existingSecret: pwx-slack   # keys: SLACK_SIGNING_SECRET, SLACK_CLIENT_ID, SLACK_CLIENT_SECRET
+```
+
+- One Slack app means one slackbot: enable it in one release only.
+- The chart's Ingress routes only the web service. Expose the slackbot Service
+  (`<release>-password-exchange-slackbot`, or `<release>-slackbot` when the release name
+  contains the chart name) with your own ingress. Its routes are `/slack/events`,
+  `/slack/install` and `/slack/oauth_redirect`.
+- It stores OAuth tokens in the same database as the app unless
+  `slackbot.database.existingSecret` describes another. Default keys there:
+  `PASSWORDEXCHANGE_DBDRIVER`, `PASSWORDEXCHANGE_DBHOST`, `PASSWORDEXCHANGE_DBPORT`,
+  `OAUTHDB_USER`, `OAUTHDB_PASSWORD`, `OAUTHDB_NAME`, `OAUTHDB_POOL_SIZE`,
+  `OAUTHDB_MAX_OVERFLOW`.
+- To use another release's services, set both `slackbot.encryptionService` (host without a
+  port) and `slackbot.databaseService` (`host:port`), using that release's Service names
+  (including any `service.name` overrides).
+
+## Upgrading
+
+```bash
+helm upgrade pwx oci://ghcr.io/anthony-bible/charts/password-exchange \
+  --version X.Y.Z --namespace password-exchange -f my-values.yaml
+```
+
+- Compare `helm show values` between your version and the new one.
+- See [Migrations](#migrations) before turning on the demo Postgres or `cloudSqlProxy`.
+- A Deployment's selector cannot change. If you take over an existing install, set
+  `<component>.deployment.selectorLabels` to the labels it already uses, and the
+  `deployment.name` and `service.name` overrides to keep its names.
+
+## `helm test`
+
+`helm test pwx` runs browser tests in Chromium and Firefox.
+
+- **They create and read real messages** in the configured database. No email is sent or
+  checked.
+- **They currently fail with `notifications.enabled=false`**, because some of them drive the
+  email form. Set `tests.e2e.enabled=false` for such an install.
+- Set `tests.e2e.baseUrl` to your public URL, served with a publicly trusted certificate.
+  The default, the in-cluster web Service, is plain HTTP, where most of them fail.
+- `tests.e2e.bypassHeader.existingSecret` names a Secret with `E2E_BYPASS_HEADER_NAME` and
+  `E2E_BYPASS_HEADER_VALUE`, which the browsers send as an extra request header.
+- If a service mesh injects a sidecar, the test pods may never complete. Turn injection off
+  with `tests.e2e.podAnnotations`.
+- With `tests.e2e.argocdHook` they run as Argo CD PostSync Jobs instead.
+
+## Verifying the signature
+
+Released charts are signed with [cosign](https://docs.sigstore.dev/) without a stored key,
+by this repository's release workflow:
+
+```bash
+cosign verify ghcr.io/anthony-bible/charts/password-exchange:X.Y.Z \
+  --certificate-identity https://github.com/Anthony-Bible/password-exchange/.github/workflows/chart.yml@refs/tags/vX.Y.Z \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+## Installing from source
+
+```bash
+helm repo add groundhog2k https://groundhog2k.github.io/helm-charts
+helm dependency build charts/password-exchange
+helm install pwx charts/password-exchange -f my-values.yaml --set image.tag=edge
+```
+
+The chart in git has placeholder version `0.0.0`, which has no image, so set the tag. The
+same applies to `slackbot.image.tag`, `tests.e2e.chromium.image.tag` and
+`tests.e2e.firefox.image.tag` if you use them.
+
+This README is generated by [helm-docs](https://github.com/norwoodj/helm-docs) from
+`README.md.gotmpl` and the `# --` comments in `values.yaml`. Edit those, not `README.md`.
+
+{{ template "chart.requirementsSection" . }}
+
+## Values
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+{{- range .Values }}
+{{- if ne .Default "group" }}
+| {{ .Key }} | {{ .Type }} | {{ .Default | default .AutoDefault }} | {{ .Description | default .AutoDescription }} |
+{{- end }}
+{{- end }}

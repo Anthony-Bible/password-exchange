@@ -9,59 +9,76 @@
 # the value empty and name the key in the matching existingSecretKeys to read it
 # from a Secret you manage. A value set here wins over the key.
 
+# image -- Settings under image.
+# @default -- group
 image:
+  # image.repository -- App image repository, shared by every Go service.
   repository: ghcr.io/anthony-bible/password-exchange
-  # Defaults to the chart's appVersion.
+  # image.tag -- Defaults to the chart's appVersion.
   tag: ""
-  # "sha256:...". Wins over tag when set.
+  # image.digest -- "sha256:...". Wins over tag when set.
   digest: ""
+  # image.pullPolicy -- Pull policy of the app image.
   pullPolicy: IfNotPresent
 
+# imagePullSecrets -- Pull secrets added to every pod.
 imagePullSecrets: []
 
-# Replaces the chart name in resource names and in app.kubernetes.io/name.
+# nameOverride -- Replaces the chart name in resource names and in app.kubernetes.io/name.
 nameOverride: ""
-# Replaces "<release>-<name>" as the prefix of resource names.
+# fullnameOverride -- Replaces `<release>-<name>` as the prefix of resource names.
 fullnameOverride: ""
 
+# serviceAccount -- Settings under serviceAccount.
+# @default -- group
 serviceAccount:
+  # serviceAccount.create -- Create a ServiceAccount for the workloads.
   create: true
-  # Defaults to the release prefix when created, otherwise to "default".
+  # serviceAccount.name -- Defaults to the release prefix when created, otherwise to "default".
   name: ""
-  # e.g. a cloud workload identity annotation.
+  # serviceAccount.annotations -- ServiceAccount annotations, e.g. a cloud workload identity annotation.
   annotations: {}
 
+# global -- Settings under global.
+# @default -- group
 global:
+  # global.logLevel -- Log level of the Go services.
   logLevel: info
-  # Added to every pod. Selector labels win on a clash.
+  # global.podLabels -- Labels added to every pod. Selector labels win on a clash.
   podLabels: {}
-  # Added to every pod, e.g. a service mesh injection annotation.
+  # global.podAnnotations -- Annotations added to every pod, test pods included, e.g. a service mesh injection annotation.
   podAnnotations: {}
-  # Added to every object's metadata (not to pods).
+  # global.commonAnnotations -- Annotations added to every object's metadata (not to pods).
   commonAnnotations: {}
 
+# config -- Settings under config.
+# @default -- group
 config:
-  # Public URL, required. Must be https://<host>[:port] with no path: the app
-  # builds decrypt links as https://<host>/, so TLS has to terminate in front of it.
+  # config.baseUrl -- Public URL, required. Must be `https://<host>[:port]` with no path: decrypt links are built as `https://<host>/`, so TLS has to terminate in front of the web Service.
   baseUrl: ""
-  # PASSWORDEXCHANGE_RUNNINGENVIRONMENT.
+  # config.runningEnvironment -- Sets PASSWORDEXCHANGE_RUNNINGENVIRONMENT.
   runningEnvironment: prod
-  # 0 keeps the application default (5 views).
+  # config.defaultMaxViewCount -- 0 keeps the application default (5 views).
   defaultMaxViewCount: 0
-  # Bytes. 0 keeps the application default (100 MiB).
+  # config.fileUploadMaxSize -- Bytes. 0 keeps the application default (100 MiB).
   fileUploadMaxSize: 0
-  # Key in the Secret holding the Cloudflare Turnstile secret. A missing key
-  # leaves the captcha off.
+  # config.turnstileSecretKey -- Key in the Secret holding the Cloudflare Turnstile secret. A missing key leaves the captcha off.
   turnstileSecretKey: PASSWORDEXCHANGE_TURNSTILE_SECRET
 
 # File uploads. They stay off unless this is enabled, which needs an endpoint and
 # a bucket. The access and secret keys
 # come from the Secret (PASSWORDEXCHANGE_OBJECTSTORAGEACCESSKEY and
 # PASSWORDEXCHANGE_OBJECTSTORAGESECRETKEY).
+# objectStorage -- Settings under objectStorage.
+# @default -- group
 objectStorage:
+  # objectStorage.enabled -- Enable file uploads. Needs an endpoint and a bucket, and the two PASSWORDEXCHANGE_OBJECTSTORAGE* keys in the Secret.
   enabled: false
+  # objectStorage.endpoint -- S3-compatible endpoint. Cannot be read from a Secret.
   endpoint: ""
+  # objectStorage.bucket -- Bucket name. Cannot be read from a Secret.
   bucket: ""
+  # objectStorage.useSSL -- Use TLS to reach the object storage.
   useSSL: true
 
 # Credentials. Pods read only the keys they need, one secretKeyRef each.
@@ -73,30 +90,37 @@ objectStorage:
 #   web, optional  PASSWORDEXCHANGE_TURNSTILE_SECRET
 #   web, uploads   PASSWORDEXCHANGE_OBJECTSTORAGEACCESSKEY,
 #                  PASSWORDEXCHANGE_OBJECTSTORAGESECRETKEY
+# secrets -- Settings under secrets.
+# @default -- group
 secrets:
-  # Name of a Secret you manage with the keys above. Nothing is created then.
-  # The chart cannot see its contents, so pods are not restarted when they change:
-  # run `kubectl rollout restart` after rotating a credential.
+  # secrets.existingSecret -- Name of a Secret you manage. Nothing is created then. Pods are not restarted when its contents change: run `kubectl rollout restart` after rotating a credential.
   existingSecret: ""
-  # Without existingSecret, create a Secret from `values`.
+  # secrets.create -- Without existingSecret, create a Secret from `values`.
   create: true
-  # For demos and CI only: these end up in the Helm release history.
-  # Values must be strings. Quote numeric ones, or use --set-string.
-  # RabbitMQ user and password go into a URL unescaped, so avoid @ : / ? # %.
+  # secrets.values -- Keys and string values of the created Secret. For demos and CI only: they end up in the Helm release history. RabbitMQ user and password go into a URL unescaped, so avoid @ : / ? # %. Values must be strings: quote numeric ones, or use --set-string.
   values: {}
 
 # false: no email notifications. The email service is not deployed, web gets no
 # RabbitMQ settings, and neither a broker nor SMTP is needed.
+# notifications -- Settings under notifications.
+# @default -- group
 notifications:
+  # notifications.enabled -- Email notifications. false: the email service is not deployed, web gets no RabbitMQ settings, and neither a broker nor SMTP is needed.
   enabled: true
 
 # Expose web. Off by default: bring your own ingress or port-forward.
+# ingress -- Settings under ingress.
+# @default -- group
 ingress:
+  # ingress.enabled -- Expose web through an Ingress. Off by default: bring your own or port-forward.
   enabled: false
+  # ingress.className -- ingressClassName of the Ingress.
   className: ""
+  # ingress.annotations -- Ingress annotations.
   annotations: {}
-  # Host names. Empty means the host of config.baseUrl.
+  # ingress.hosts -- Host names. Empty means the host of config.baseUrl.
   hosts: []
+  # ingress.tls -- Ingress TLS entries, as in a Kubernetes Ingress.
   tls: []
 
 # Label, annotation and nodeSelector values must be strings. Quote numbers and
@@ -108,166 +132,291 @@ ingress:
 # changed. A selectorLabels override replaces the default selector, and its labels
 # are added to the pods.
 
+# web -- Settings under web.
+# @default -- group
 web:
+  # web.enabled -- Deploy web.
   enabled: true
+  # web.replicaCount -- Number of web pods.
   replicaCount: 2
+  # web.resources -- Resources of the web container.
   resources:
+    # web.resources.requests -- Resource requests of the web.
     requests:
+      # web.resources.requests.memory -- Memory request of the web.
       memory: 128Mi
+      # web.resources.requests.cpu -- CPU request of the web.
       cpu: 10m
+    # web.resources.limits -- Resource limits of the web.
     limits:
+      # web.resources.limits.memory -- Memory limit of the web.
       memory: 512Mi
+      # web.resources.limits.cpu -- CPU limit of the web.
       cpu: 500m
+  # web.affinity -- Affinity of the web pods.
   affinity: {}
+  # web.nodeSelector -- Node selector of the web pods.
   nodeSelector: {}
+  # web.tolerations -- Tolerations of the web pods.
   tolerations: []
-  # soft | hard | none: keep replicas on different nodes. Ignored when
-  # affinity.podAntiAffinity is set.
+  # web.podAntiAffinity -- soft, hard or none: keep replicas on different nodes. Ignored when affinity.podAntiAffinity is set.
   podAntiAffinity: soft
+  # web.podLabels -- Extra labels of the web pods.
   podLabels: {}
+  # web.podAnnotations -- Extra annotations of the web pods.
   podAnnotations: {}
-  # Deployment annotations, e.g. an Argo CD sync wave.
+  # web.annotations -- Annotations of the web Deployment, e.g. an Argo CD sync wave.
   annotations: {}
-  # Defaults to the component name.
+  # web.containerName -- Container name. Defaults to the component name.
   containerName: ""
-  # Defaults to the chart's ServiceAccount.
+  # web.serviceAccountName -- Defaults to the chart's ServiceAccount.
   serviceAccountName: ""
+  # web.deployment -- Settings under web.deployment.
+  # @default -- group
   deployment:
+    # web.deployment.name -- Deployment name override.
     name: ""
+    # web.deployment.selectorLabels -- Replaces the Deployment's selector labels (immutable on a live Deployment) and adds them to the pods.
     selectorLabels: {}
+  # web.service -- Settings under web.service.
+  # @default -- group
   service:
+    # web.service.name -- Service name override.
     name: ""
+    # web.service.selectorLabels -- Replaces the Service's selector and adds these labels to the pods.
     selectorLabels: {}
+    # web.service.type -- ClusterIP, NodePort or LoadBalancer.
     type: ClusterIP
-    # 8080 is taken by the metrics port.
+    # web.service.port -- Service port. Cannot be 8080, which the metrics port uses.
     port: 80
-    # Set a key to null to remove it.
+    # web.service.annotations -- Service annotations. Set a key to null to remove it.
     annotations:
+      # web.service.annotations.prometheus.io/scrape -- Prometheus scrape annotation.
       prometheus.io/scrape: "true"
+      # web.service.annotations.prometheus.io/port -- Port Prometheus scrapes.
       prometheus.io/port: "8080"
+      # web.service.annotations.prometheus.io/path -- Path Prometheus scrapes.
       prometheus.io/path: /metrics
 
+# encryption -- Settings under encryption.
+# @default -- group
 encryption:
+  # encryption.enabled -- Deploy encryption.
   enabled: true
+  # encryption.replicaCount -- Number of encryption pods.
   replicaCount: 2
+  # encryption.resources -- Resources of the encryption container.
   resources: {}
+  # encryption.affinity -- Affinity of the encryption pods.
   affinity: {}
+  # encryption.nodeSelector -- Node selector of the encryption pods.
   nodeSelector: {}
+  # encryption.tolerations -- Tolerations of the encryption pods.
   tolerations: []
+  # encryption.podAntiAffinity -- soft, hard or none: keep replicas on different nodes. Ignored when affinity.podAntiAffinity is set.
   podAntiAffinity: soft
+  # encryption.podLabels -- Extra labels of the encryption pods.
   podLabels: {}
+  # encryption.podAnnotations -- Extra annotations of the encryption pods.
   podAnnotations: {}
+  # encryption.annotations -- Annotations of the encryption Deployment, e.g. an Argo CD sync wave.
   annotations: {}
+  # encryption.containerName -- Container name. Defaults to the component name.
   containerName: ""
+  # encryption.serviceAccountName -- Defaults to the chart's ServiceAccount.
   serviceAccountName: ""
+  # encryption.deployment -- Settings under encryption.deployment.
+  # @default -- group
   deployment:
+    # encryption.deployment.name -- Deployment name override.
     name: ""
+    # encryption.deployment.selectorLabels -- Replaces the Deployment's selector labels (immutable on a live Deployment) and adds them to the pods.
     selectorLabels: {}
+  # encryption.service -- Settings under encryption.service.
+  # @default -- group
   service:
+    # encryption.service.name -- Service name override.
     name: ""
+    # encryption.service.selectorLabels -- Replaces the Service's selector and adds these labels to the pods.
     selectorLabels: {}
+    # encryption.service.type -- ClusterIP, NodePort or LoadBalancer.
     type: ClusterIP
+    # encryption.service.port -- Service port.
     port: 50051
+    # encryption.service.annotations -- Service annotations.
     annotations: {}
 
+# database -- Settings under database.
+# @default -- group
 database:
+  # database.enabled -- Deploy database.
   enabled: true
+  # database.replicaCount -- Number of database pods.
   replicaCount: 2
+  # database.resources -- Resources of the database container.
   resources: {}
+  # database.affinity -- Affinity of the database pods.
   affinity: {}
+  # database.nodeSelector -- Node selector of the database pods.
   nodeSelector: {}
+  # database.tolerations -- Tolerations of the database pods.
   tolerations: []
+  # database.podAntiAffinity -- soft, hard or none: keep replicas on different nodes. Ignored when affinity.podAntiAffinity is set.
   podAntiAffinity: soft
+  # database.podLabels -- Extra labels of the database pods.
   podLabels: {}
+  # database.podAnnotations -- Extra annotations of the database pods.
   podAnnotations: {}
+  # database.annotations -- Annotations of the database Deployment, e.g. an Argo CD sync wave.
   annotations: {}
+  # database.containerName -- Container name. Defaults to the component name.
   containerName: ""
+  # database.serviceAccountName -- Defaults to the chart's ServiceAccount.
   serviceAccountName: ""
+  # database.deployment -- Settings under database.deployment.
+  # @default -- group
   deployment:
+    # database.deployment.name -- Deployment name override.
     name: ""
+    # database.deployment.selectorLabels -- Replaces the Deployment's selector labels (immutable on a live Deployment) and adds them to the pods.
     selectorLabels: {}
+  # database.service -- Settings under database.service.
+  # @default -- group
   service:
+    # database.service.name -- Service name override.
     name: ""
+    # database.service.selectorLabels -- Replaces the Service's selector and adds these labels to the pods.
     selectorLabels: {}
+    # database.service.type -- ClusterIP, NodePort or LoadBalancer.
     type: ClusterIP
+    # database.service.port -- Service port.
     port: 50051
+    # database.service.annotations -- Service annotations.
     annotations: {}
   # Your Postgres.
+  # database.external -- Settings under database.external.
+  # @default -- group
   external:
+    # database.external.host -- Host name of your Postgres.
     host: ""
-    # Empty: 5432. Ignored with the postgresql subchart.
+    # database.external.port -- Empty: 5432. Ignored with the postgresql subchart.
     port: ""
-    # Database name. Empty: passwordexchange.
+    # database.external.name -- Database name. Empty: passwordexchange.
     name: ""
-    # disable | require | verify-ca | verify-full. Empty: disable. The verify
-    # modes need a CA file the chart does not mount.
+    # database.external.sslmode -- disable, require, verify-ca or verify-full. Empty: disable. The verify modes need a CA file the chart does not mount.
     sslmode: ""
-    # Secret holding the database user and password. Empty: they are read from
-    # secrets.existingSecret, or the chart's Secret.
+    # database.external.existingSecret -- Secret holding the database user and password. Empty: they are read from secrets.existingSecret, or the chart's Secret.
     existingSecret: ""
     # Key names. user and password default to username and password with
     # existingSecret above, and to PASSWORDEXCHANGE_DBUSER and
     # PASSWORDEXCHANGE_DBPASS without it. The others are read only when named,
     # from existingSecret above or else secrets.existingSecret.
+    # database.external.existingSecretKeys -- Settings under database.external.existingSecretKeys.
+    # @default -- group
     existingSecretKeys:
+      # database.external.existingSecretKeys.user -- Key of the user. Default: username with database.external.existingSecret, else PASSWORDEXCHANGE_DBUSER.
       user: ""
+      # database.external.existingSecretKeys.password -- Key of the password. Default: password with database.external.existingSecret, else PASSWORDEXCHANGE_DBPASS.
       password: ""
+      # database.external.existingSecretKeys.host -- Key to read the host from when `host` is empty.
       host: ""
+      # database.external.existingSecretKeys.port -- Key to read the port from when `port` is empty.
       port: ""
+      # database.external.existingSecretKeys.name -- Key to read the database name from when `name` is empty. Without it the default is used.
       name: ""
+      # database.external.existingSecretKeys.sslmode -- Key to read sslmode from when `sslmode` is empty.
       sslmode: ""
-  # Per pod connection pool size.
+  # database.maxOpenConns -- Connection pool size of each database pod.
   maxOpenConns: 2
+  # database.migrations -- Settings under database.migrations.
+  # @default -- group
   migrations:
-    # hook: a Job runs once per install and upgrade. startup: the database service
-    # migrates when it starts (use this with `helm template`). none: you do it.
+    # database.migrations.mode -- hook: a Job runs on install and upgrade. startup: the database service migrates when it starts (use this with `helm template`). none: you run migrations.
     mode: hook
+    # database.migrations.backoffLimit -- backoffLimit of the migration Job.
     backoffLimit: 2
+    # database.migrations.activeDeadlineSeconds -- Time limit of the migration Job.
     activeDeadlineSeconds: 300
+    # database.migrations.job -- Settings under database.migrations.job.
+    # @default -- group
     job:
-      # e.g. argocd.argoproj.io/hook: PreSync. Use PostSync with the postgresql
-      # subchart, or with cloudSqlProxy and the chart's ServiceAccount.
+      # database.migrations.job.annotations -- Annotations of the migration Job, e.g. argocd.argoproj.io/hook: PreSync. Use PostSync with the postgresql subchart, or with cloudSqlProxy and the chart's ServiceAccount.
       annotations: {}
-      # Added to database.podAnnotations on the Job's pod.
+      # database.migrations.job.podAnnotations -- Added to database.podAnnotations on the Job's pod.
       podAnnotations: {}
 
 # Cloud SQL Auth Proxy as a native sidecar of every workload that reaches the
 # database. Needs Kubernetes 1.29+. The app then connects to 127.0.0.1 without
 # TLS, and database.external.host, port and sslmode are ignored. Give it an
 # identity with serviceAccount.annotations.
+# cloudSqlProxy -- Settings under cloudSqlProxy.
+# @default -- group
 cloudSqlProxy:
+  # cloudSqlProxy.enabled -- Run the Cloud SQL Auth Proxy as a native sidecar of every workload that reaches the database (Kubernetes 1.29+). database.external host, port and sslmode are then ignored.
   enabled: false
-  # project:region:instance. Required when enabled.
+  # cloudSqlProxy.instanceConnectionName -- project:region:instance. Required when enabled.
   instanceConnectionName: ""
+  # cloudSqlProxy.image -- Proxy image repository.
   image: gcr.io/cloud-sql-connectors/cloud-sql-proxy
+  # cloudSqlProxy.tag -- Proxy image tag.
   tag: "2.22.0"
+  # cloudSqlProxy.port -- Port the proxy listens on at 127.0.0.1.
   port: 5432
-  # e.g. --private-ip, --auto-iam-authn
+  # cloudSqlProxy.extraArgs -- Extra proxy arguments, e.g. --private-ip, --auto-iam-authn.
   extraArgs: []
+  # cloudSqlProxy.resources -- Resources of the proxy sidecar.
   resources:
+    # cloudSqlProxy.resources.requests -- Resource requests of the proxy.
     requests:
+      # cloudSqlProxy.resources.requests.cpu -- CPU request of the proxy.
       cpu: 10m
+      # cloudSqlProxy.resources.requests.memory -- Memory request of the proxy.
       memory: 32Mi
+    # cloudSqlProxy.resources.limits -- Resource limits of the proxy.
     limits:
+      # cloudSqlProxy.resources.limits.cpu -- CPU limit of the proxy.
       cpu: 100m
+      # cloudSqlProxy.resources.limits.memory -- Memory limit of the proxy.
       memory: 128Mi
 
 # Demo Postgres (groundhog2k/postgres). Not highly available and not for
 # production. Set the three empty values below; the chart generates no passwords.
 # `helm uninstall` leaves the PersistentVolumeClaim behind.
+# postgresql -- Settings under postgresql.
+# @default -- group
 postgresql:
+  # postgresql.enabled -- Demo Postgres (groundhog2k/postgres). Not for production.
   enabled: false
+  # postgresql.storage -- Settings under postgresql.storage.
+  # @default -- group
   storage:
+    # postgresql.storage.requestedSize -- PersistentVolumeClaim size. `helm uninstall` leaves the claim behind.
     requestedSize: 1Gi
+  # postgresql.settings -- Settings under postgresql.settings.
+  # @default -- group
   settings:
+    # postgresql.settings.superuserPassword -- Settings under postgresql.settings.superuserPassword.
+    # @default -- group
     superuserPassword:
+      # postgresql.settings.superuserPassword.value -- Required with the demo Postgres. The chart generates no passwords.
       value: ""
+  # postgresql.userDatabase -- Settings under postgresql.userDatabase.
+  # @default -- group
   userDatabase:
+    # postgresql.userDatabase.name -- Settings under postgresql.userDatabase.name.
+    # @default -- group
     name:
+      # postgresql.userDatabase.name.value -- Name of the demo database.
       value: passwordexchange
+    # postgresql.userDatabase.user -- Settings under postgresql.userDatabase.user.
+    # @default -- group
     user:
+      # postgresql.userDatabase.user.value -- Required with the demo Postgres: the app user.
       value: ""
+    # postgresql.userDatabase.password -- Settings under postgresql.userDatabase.password.
+    # @default -- group
     password:
+      # postgresql.userDatabase.password.value -- Required with the demo Postgres: the app user's password.
       value: ""
 
 # Demo RabbitMQ (groundhog2k/rabbitmq): one replica, no persistence, not for
@@ -275,223 +424,393 @@ postgresql:
 # Set the three empty values below; there is no default login. The subchart puts
 # the user and password in a ConfigMap, or set authentication.existingSecret and
 # the three secretKey names instead. Avoid @ : / ? # % in the user and password.
+# rabbitmqsubchart -- Settings under rabbitmqsubchart.
+# @default -- group
 rabbitmqsubchart:
+  # rabbitmqsubchart.enabled -- Demo RabbitMQ (groundhog2k/rabbitmq): one replica, no persistence. Not for production.
   enabled: false
+  # rabbitmqsubchart.nameOverride -- Name part of the demo broker resources.
   nameOverride: rabbitmq
+  # rabbitmqsubchart.authentication -- Settings under rabbitmqsubchart.authentication.
+  # @default -- group
   authentication:
+    # rabbitmqsubchart.authentication.user -- Settings under rabbitmqsubchart.authentication.user.
+    # @default -- group
     user:
+      # rabbitmqsubchart.authentication.user.value -- Required with the demo broker. Must not be guest. Avoid @ : / ? # %.
       value: ""
+    # rabbitmqsubchart.authentication.password -- Settings under rabbitmqsubchart.authentication.password.
+    # @default -- group
     password:
+      # rabbitmqsubchart.authentication.password.value -- Required with the demo broker. The subchart writes the login into a ConfigMap. Avoid @ : / ? # %.
       value: ""
+    # rabbitmqsubchart.authentication.erlangCookie -- Settings under rabbitmqsubchart.authentication.erlangCookie.
+    # @default -- group
     erlangCookie:
+      # rabbitmqsubchart.authentication.erlangCookie.value -- Required with the demo broker.
       value: ""
 
 # Your RabbitMQ.
+# rabbitmq -- Settings under rabbitmq.
+# @default -- group
 rabbitmq:
+  # rabbitmq.external -- Settings under rabbitmq.external.
+  # @default -- group
   external:
+    # rabbitmq.external.host -- Host name of your RabbitMQ. An empty broker host fails.
     host: ""
-    # Empty: 5672.
+    # rabbitmq.external.port -- Empty: 5672.
     port: ""
-    # Empty: password-exchange. Give releases sharing a broker different names.
+    # rabbitmq.external.queueName -- Empty: password-exchange. Give releases sharing a broker different names.
     queueName: ""
-    # Secret holding the broker user and password. Empty: they are read from
-    # secrets.existingSecret, or the chart's Secret.
+    # rabbitmq.external.existingSecret -- Secret holding the broker user and password. Empty: they are read from secrets.existingSecret, or the chart's Secret.
     existingSecret: ""
     # Key names. user and password default to username and password with
     # existingSecret above, and to PASSWORDEXCHANGE_RABUSER and
     # PASSWORDEXCHANGE_RABPASS without it. The others are read only when named,
     # from existingSecret above or else secrets.existingSecret.
+    # rabbitmq.external.existingSecretKeys -- Settings under rabbitmq.external.existingSecretKeys.
+    # @default -- group
     existingSecretKeys:
+      # rabbitmq.external.existingSecretKeys.user -- Key of the user. Default: username with rabbitmq.external.existingSecret, else PASSWORDEXCHANGE_RABUSER.
       user: ""
+      # rabbitmq.external.existingSecretKeys.password -- Key of the password. Default: password with rabbitmq.external.existingSecret, else PASSWORDEXCHANGE_RABPASS.
       password: ""
+      # rabbitmq.external.existingSecretKeys.host -- Key to read the host from when `host` is empty.
       host: ""
+      # rabbitmq.external.existingSecretKeys.port -- Key to read the port from when `port` is empty.
       port: ""
+      # rabbitmq.external.existingSecretKeys.queueName -- Key to read the queue name from when `queueName` is empty. Without it the default is used.
       queueName: ""
 
+# email -- Settings under email.
+# @default -- group
 email:
+  # email.replicaCount -- Number of email pods.
   replicaCount: 2
+  # email.resources -- Resources of the email container.
   resources: {}
+  # email.affinity -- Affinity of the email pods.
   affinity: {}
+  # email.nodeSelector -- Node selector of the email pods.
   nodeSelector: {}
+  # email.tolerations -- Tolerations of the email pods.
   tolerations: []
+  # email.podAntiAffinity -- soft, hard or none: keep replicas on different nodes. Ignored when affinity.podAntiAffinity is set.
   podAntiAffinity: soft
+  # email.podLabels -- Extra labels of the email pods.
   podLabels: {}
+  # email.podAnnotations -- Extra annotations of the email pods.
   podAnnotations: {}
+  # email.annotations -- Annotations of the email Deployment, e.g. an Argo CD sync wave.
   annotations: {}
+  # email.containerName -- Container name. Defaults to the component name.
   containerName: ""
+  # email.serviceAccountName -- Defaults to the chart's ServiceAccount.
   serviceAccountName: ""
+  # email.deployment -- Settings under email.deployment.
+  # @default -- group
   deployment:
+    # email.deployment.name -- Deployment name override.
     name: ""
+    # email.deployment.selectorLabels -- Replaces the Deployment's selector labels (immutable on a live Deployment) and adds them to the pods.
     selectorLabels: {}
+  # email.service -- Settings under email.service.
+  # @default -- group
   service:
+    # email.service.name -- Service name override.
     name: ""
+    # email.service.selectorLabels -- Replaces the Service's selector and adds these labels to the pods.
     selectorLabels: {}
+    # email.service.type -- ClusterIP, NodePort or LoadBalancer.
     type: ClusterIP
+    # email.service.port -- Service port.
     port: 80
+    # email.service.annotations -- Service annotations.
     annotations: {}
   # Your SMTP server. Credentials come from the Secret.
+  # email.smtp -- Settings under email.smtp.
+  # @default -- group
   smtp:
+    # email.smtp.host -- Host name of your SMTP server.
     host: ""
-    # Empty: 587.
+    # email.smtp.port -- Empty: 587.
     port: ""
-    # Sender address.
+    # email.smtp.from -- Sender address.
     from: ""
-    # Secret holding the SMTP user and password. Empty: they are read from
-    # secrets.existingSecret, or the chart's Secret.
+    # email.smtp.existingSecret -- Secret holding the SMTP user and password. Empty: they are read from secrets.existingSecret, or the chart's Secret.
     existingSecret: ""
     # Key names. user and password default to user and pass with existingSecret
     # above, and to PASSWORDEXCHANGE_EMAILUSER and PASSWORDEXCHANGE_EMAILPASS
     # without it. The others are read only when named, from existingSecret above
     # or else secrets.existingSecret.
+    # email.smtp.existingSecretKeys -- Settings under email.smtp.existingSecretKeys.
+    # @default -- group
     existingSecretKeys:
+      # email.smtp.existingSecretKeys.user -- Key of the user. Default: user with email.smtp.existingSecret, else PASSWORDEXCHANGE_EMAILUSER.
       user: ""
+      # email.smtp.existingSecretKeys.password -- Key of the password. Default: pass with email.smtp.existingSecret, else PASSWORDEXCHANGE_EMAILPASS.
       password: ""
+      # email.smtp.existingSecretKeys.host -- Key to read the host from when `host` is empty.
       host: ""
+      # email.smtp.existingSecretKeys.port -- Key to read the port from when `port` is empty.
       port: ""
+      # email.smtp.existingSecretKeys.from -- Key to read the sender address from when `from` is empty.
       from: ""
 
 # The Slack bot. One Slack app means one slackbot: enable it in one release only.
+# slackbot -- Settings under slackbot.
+# @default -- group
 slackbot:
+  # slackbot.enabled -- Deploy the Slack bot. One Slack app means one slackbot: enable it in one release only.
   enabled: false
+  # slackbot.replicaCount -- Number of slackbot pods.
   replicaCount: 2
+  # slackbot.image -- Settings under slackbot.image.
+  # @default -- group
   image:
+    # slackbot.image.repository -- Slack bot image repository.
     repository: ghcr.io/anthony-bible/password-exchange-slackbot
-    # Defaults to the chart's appVersion.
+    # slackbot.image.tag -- Defaults to the chart's appVersion.
     tag: ""
-    # "sha256:...". Wins over tag when set.
+    # slackbot.image.digest -- "sha256:...". Wins over tag when set.
     digest: ""
+    # slackbot.image.pullPolicy -- Pull policy of the Slack bot image.
     pullPolicy: IfNotPresent
-  # Public URL the bot builds decrypt links from, required, e.g. https://pw.example.com
+  # slackbot.siteUrl -- Public URL the bot builds decrypt links from, required with the bot, e.g. https://pw.example.com
   siteUrl: ""
-  # Encryption service host name without a port (the bot always uses 50051).
-  # Empty: this release's. Set both addresses to use another release's services.
+  # slackbot.encryptionService -- Encryption service host name without a port (the bot always uses 50051). Empty: this release's. Set both addresses to use another release's services.
   encryptionService: ""
-  # Database service as host:port. Empty: this release's.
+  # slackbot.databaseService -- Database service as host:port. Empty: this release's.
   databaseService: ""
+  # slackbot.slack -- Settings under slackbot.slack.
+  # @default -- group
   slack:
-    # Secret with the Slack app's credentials. Empty: they are read from
-    # secrets.existingSecret, or the chart's Secret (secrets.values).
+    # slackbot.slack.existingSecret -- Secret with the Slack app's credentials. Empty: they are read from secrets.existingSecret, or the chart's Secret.
     existingSecret: ""
     # Empty: SLACK_SIGNING_SECRET, SLACK_CLIENT_ID and SLACK_CLIENT_SECRET.
+    # slackbot.slack.existingSecretKeys -- Settings under slackbot.slack.existingSecretKeys.
+    # @default -- group
     existingSecretKeys:
+      # slackbot.slack.existingSecretKeys.signingSecret -- Empty: SLACK_SIGNING_SECRET.
       signingSecret: ""
+      # slackbot.slack.existingSecretKeys.clientId -- Empty: SLACK_CLIENT_ID.
       clientId: ""
+      # slackbot.slack.existingSecretKeys.clientSecret -- Empty: SLACK_CLIENT_SECRET.
       clientSecret: ""
   # Database holding the Slack OAuth installations.
+  # slackbot.database -- Settings under slackbot.database.
+  # @default -- group
   database:
-    # Secret describing that database. When set, nothing is taken from `database`
-    # above. Empty: the database service's settings and credentials.
+    # slackbot.database.existingSecret -- Secret describing the Slack OAuth database. When set, the bot takes nothing from `database`. Empty: the database service's settings and credentials.
     existingSecret: ""
     # Key names in existingSecret. Empty: PASSWORDEXCHANGE_DBDRIVER,
     # PASSWORDEXCHANGE_DBHOST, PASSWORDEXCHANGE_DBPORT, OAUTHDB_USER,
     # OAUTHDB_PASSWORD, OAUTHDB_NAME, OAUTHDB_POOL_SIZE, OAUTHDB_MAX_OVERFLOW.
     # sslmode is read only when named.
+    # slackbot.database.existingSecretKeys -- Settings under slackbot.database.existingSecretKeys.
+    # @default -- group
     existingSecretKeys:
+      # slackbot.database.existingSecretKeys.driver -- Key in slackbot.database.existingSecret. Empty: PASSWORDEXCHANGE_DBDRIVER.
       driver: ""
+      # slackbot.database.existingSecretKeys.host -- Key in slackbot.database.existingSecret. Empty: PASSWORDEXCHANGE_DBHOST.
       host: ""
+      # slackbot.database.existingSecretKeys.port -- Key in slackbot.database.existingSecret. Empty: PASSWORDEXCHANGE_DBPORT.
       port: ""
+      # slackbot.database.existingSecretKeys.user -- Key in slackbot.database.existingSecret. Empty: OAUTHDB_USER.
       user: ""
+      # slackbot.database.existingSecretKeys.password -- Key in slackbot.database.existingSecret. Empty: OAUTHDB_PASSWORD.
       password: ""
+      # slackbot.database.existingSecretKeys.name -- Key in slackbot.database.existingSecret. Empty: OAUTHDB_NAME.
       name: ""
+      # slackbot.database.existingSecretKeys.poolSize -- Key in slackbot.database.existingSecret. Empty: OAUTHDB_POOL_SIZE.
       poolSize: ""
+      # slackbot.database.existingSecretKeys.maxOverflow -- Key in slackbot.database.existingSecret. Empty: OAUTHDB_MAX_OVERFLOW.
       maxOverflow: ""
+      # slackbot.database.existingSecretKeys.sslmode -- Key in slackbot.database.existingSecret. Read only when named.
       sslmode: ""
-    # A value set here wins. With cloudSqlProxy, host and port default to the proxy.
+    # slackbot.database.host -- OAuth database host; a value set here wins. With cloudSqlProxy it defaults to the proxy.
     host: ""
+    # slackbot.database.port -- OAuth database port; a value set here wins. With cloudSqlProxy it defaults to the proxy.
     port: ""
+    # slackbot.database.name -- OAuth database name; a value set here wins.
     name: ""
-    # OAUTHDB_SSLMODE: disable | require | verify-ca | verify-full.
+    # slackbot.database.sslmode -- OAUTHDB_SSLMODE: disable, require, verify-ca or verify-full.
     sslmode: ""
-    # Connections per pod. Empty without existingSecret: the bot's default (1 and 0).
+    # slackbot.database.poolSize -- Connections per pod. Empty without existingSecret: the bot's default (1).
     poolSize: ""
+    # slackbot.database.maxOverflow -- Extra connections per pod. Empty without existingSecret: the bot's default (0).
     maxOverflow: ""
+  # slackbot.resources -- Resources of the slackbot container.
   resources: {}
+  # slackbot.affinity -- Affinity of the slackbot pods.
   affinity: {}
+  # slackbot.nodeSelector -- Node selector of the slackbot pods.
   nodeSelector: {}
+  # slackbot.tolerations -- Tolerations of the slackbot pods.
   tolerations: []
+  # slackbot.podAntiAffinity -- soft, hard or none: keep replicas on different nodes. Ignored when affinity.podAntiAffinity is set.
   podAntiAffinity: soft
+  # slackbot.podLabels -- Extra labels of the slackbot pods.
   podLabels: {}
+  # slackbot.podAnnotations -- Extra annotations of the slackbot pods.
   podAnnotations: {}
+  # slackbot.annotations -- Annotations of the slackbot Deployment, e.g. an Argo CD sync wave.
   annotations: {}
+  # slackbot.containerName -- Container name. Defaults to the component name.
   containerName: ""
+  # slackbot.serviceAccountName -- Defaults to the chart's ServiceAccount.
   serviceAccountName: ""
+  # slackbot.deployment -- Settings under slackbot.deployment.
+  # @default -- group
   deployment:
+    # slackbot.deployment.name -- Deployment name override.
     name: ""
+    # slackbot.deployment.selectorLabels -- Replaces the Deployment's selector labels (immutable on a live Deployment) and adds them to the pods.
     selectorLabels: {}
+  # slackbot.service -- Settings under slackbot.service.
+  # @default -- group
   service:
+    # slackbot.service.name -- Service name override.
     name: ""
+    # slackbot.service.selectorLabels -- Replaces the Service's selector and adds these labels to the pods.
     selectorLabels: {}
+    # slackbot.service.type -- ClusterIP, NodePort or LoadBalancer.
     type: ClusterIP
+    # slackbot.service.port -- Service port.
     port: 80
+    # slackbot.service.annotations -- Service annotations.
     annotations: {}
 
 # Emails recipients about unread messages. Needs notifications.enabled.
+# reminder -- Settings under reminder.
+# @default -- group
 reminder:
+  # reminder.enabled -- CronJob that emails recipients about unread messages. Needs notifications.enabled.
   enabled: false
+  # reminder.schedule -- Cron schedule.
   schedule: "*/10 * * * *"
+  # reminder.concurrencyPolicy -- CronJob concurrencyPolicy.
   concurrencyPolicy: Forbid
+  # reminder.startingDeadlineSeconds -- CronJob startingDeadlineSeconds.
   startingDeadlineSeconds: 300
+  # reminder.failedJobsHistoryLimit -- CronJob failedJobsHistoryLimit.
   failedJobsHistoryLimit: 3
+  # reminder.successfulJobsHistoryLimit -- CronJob successfulJobsHistoryLimit.
   successfulJobsHistoryLimit: 1
+  # reminder.ttlSecondsAfterFinished -- Seconds a finished Job is kept.
   ttlSecondsAfterFinished: 21600
-  # Hours before the first reminder.
+  # reminder.checkAfterHours -- Hours before the first reminder.
   checkAfterHours: 24
+  # reminder.maxReminders -- Most reminders sent per message.
   maxReminders: 3
-  # Hours between reminders.
+  # reminder.interval -- Hours between reminders. Takes effect through the reminder ConfigMap.
   interval: 24
+  # reminder.dbMaxOpenConns -- Database connection pool size of the reminder.
   dbMaxOpenConns: 1
+  # reminder.resources -- Resources of the reminder container.
   resources:
+    # reminder.resources.requests -- Resource requests of the reminder.
     requests:
+      # reminder.resources.requests.memory -- Memory request of the reminder.
       memory: 64Mi
+      # reminder.resources.requests.cpu -- CPU request of the reminder.
       cpu: 50m
+    # reminder.resources.limits -- Resource limits of the reminder.
     limits:
+      # reminder.resources.limits.memory -- Memory limit of the reminder.
       memory: 128Mi
+      # reminder.resources.limits.cpu -- CPU limit of the reminder.
       cpu: 100m
+  # reminder.affinity -- Affinity of the reminder pods.
   affinity: {}
+  # reminder.nodeSelector -- Node selector of the reminder pods.
   nodeSelector: {}
+  # reminder.tolerations -- Tolerations of the reminder pods.
   tolerations: []
+  # reminder.podLabels -- Extra labels of the reminder pods.
   podLabels: {}
+  # reminder.podAnnotations -- Extra annotations of the reminder pods.
   podAnnotations: {}
+  # reminder.annotations -- Annotations of the reminder CronJob, e.g. an Argo CD sync wave.
   annotations: {}
+  # reminder.containerName -- Container name. Defaults to the component name.
   containerName: ""
+  # reminder.serviceAccountName -- Defaults to the chart's ServiceAccount.
   serviceAccountName: ""
   # Set to keep the names of an existing install.
+  # reminder.cronJob -- Settings under reminder.cronJob.
+  # @default -- group
   cronJob:
+    # reminder.cronJob.name -- CronJob name. Set to keep the name of an existing install.
     name: ""
+  # reminder.configMap -- Settings under reminder.configMap.
+  # @default -- group
   configMap:
+    # reminder.configMap.name -- ConfigMap name. Set to keep the name of an existing install.
     name: ""
 
+# tests -- Settings under tests.
+# @default -- group
 tests:
   # Browser tests run by `helm test`. They create and read real messages in the
   # target database; email is not exercised. Most specs open the generated link,
   # which is always https://<config.baseUrl host>/..., so that must be reachable.
+  # tests.e2e -- Settings under tests.e2e.
+  # @default -- group
   e2e:
+    # tests.e2e.enabled -- Browser tests run by `helm test`. They create and read real messages in the target database; no email is sent or checked.
     enabled: true
-    # Render ArgoCD PostSync Jobs instead of `helm test` Pods.
+    # tests.e2e.argocdHook -- Render Argo CD PostSync Jobs instead of `helm test` Pods.
     argocdHook: false
-    # Empty: the in-cluster web Service.
+    # tests.e2e.baseUrl -- URL the browsers open. Empty: the in-cluster web Service. Most specs follow the generated `https://<config.baseUrl host>/` link, so that must be reachable too.
     baseUrl: ""
+    # tests.e2e.bypassHeader -- Settings under tests.e2e.bypassHeader.
+    # @default -- group
     bypassHeader:
-      # Secret with E2E_BYPASS_HEADER_NAME and E2E_BYPASS_HEADER_VALUE. Empty: none.
+      # tests.e2e.bypassHeader.existingSecret -- Secret with E2E_BYPASS_HEADER_NAME and E2E_BYPASS_HEADER_VALUE, sent as an extra request header. Empty: none.
       existingSecret: ""
+    # tests.e2e.resources -- Resources of each test pod.
     resources:
+      # tests.e2e.resources.requests -- Resource requests of the test pod.
       requests:
+        # tests.e2e.resources.requests.memory -- Memory request of the test pod.
         memory: 512Mi
+        # tests.e2e.resources.requests.cpu -- CPU request of the test pod.
         cpu: 250m
+      # tests.e2e.resources.limits -- Resource limits of the test pod.
       limits:
+        # tests.e2e.resources.limits.memory -- Memory limit of the test pod.
         memory: 2Gi
+        # tests.e2e.resources.limits.cpu -- CPU limit of the test pod.
         cpu: 1000m
+    # tests.e2e.podAnnotations -- Annotations of the test pods.
     podAnnotations: {}
+    # tests.e2e.chromium -- Settings under tests.e2e.chromium.
+    # @default -- group
     chromium:
-      # Empty: <release prefix>-e2e-chromium.
+      # tests.e2e.chromium.name -- Name of the chromium test pod. Empty: `<release prefix>-e2e-chromium`.
       name: ""
+      # tests.e2e.chromium.image -- Settings under tests.e2e.chromium.image.
+      # @default -- group
       image:
+        # tests.e2e.chromium.image.repository -- chromium test image repository.
         repository: ghcr.io/anthony-bible/password-exchange-e2e
+        # tests.e2e.chromium.image.tag -- Defaults to the chart's appVersion.
         tag: ""
+        # tests.e2e.chromium.image.digest -- "sha256:...". Wins over tag when set.
         digest: ""
+    # tests.e2e.firefox -- Settings under tests.e2e.firefox.
+    # @default -- group
     firefox:
+      # tests.e2e.firefox.name -- Name of the firefox test pod. Empty: `<release prefix>-e2e-firefox`.
       name: ""
+      # tests.e2e.firefox.image -- Settings under tests.e2e.firefox.image.
+      # @default -- group
       image:
+        # tests.e2e.firefox.image.repository -- firefox test image repository.
         repository: ghcr.io/anthony-bible/password-exchange-e2e-firefox
+        # tests.e2e.firefox.image.tag -- Defaults to the chart's appVersion.
         tag: ""
+        # tests.e2e.firefox.image.digest -- "sha256:...". Wins over tag when set.
         digest: ""

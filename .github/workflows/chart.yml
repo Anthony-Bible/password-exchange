@@ -1,0 +1,334 @@
+name: Chart
+
+# Separate from ci.yml on purpose: a chart failure never blocks an image build or
+# a deploy. Path filters are not evaluated for tag pushes, so every v* tag runs.
+on:
+  pull_request:
+    paths:
+      - 'charts/**'
+      - '.github/chart-ci/**'
+      - '.github/workflows/chart.yml'
+  push:
+    branches:
+      - master
+    tags:
+      - 'v*'
+    paths:
+      - 'charts/**'
+      - '.github/chart-ci/**'
+      - '.github/workflows/chart.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chart-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # "bash" rather than the default shell turns pipefail on.
+    shell: bash
+
+env:
+  CHART: charts/password-exchange
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/chart-ci/setup-helm
+      # There is no lint with default values alone: config.baseUrl is required.
+      - name: helm lint
+        run: |
+          for values in "${CHART}"/ci/*-values.yaml; do
+            echo "::group::${values}"
+            helm lint "${CHART}" --strict -f "${values}"
+            echo "::endgroup::"
+          done
+
+  schema:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # renovate: datasource=github-releases depName=yannh/kubeconform
+      KUBECONFORM_VERSION: v0.8.0
+      KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+      # The latest Kubernetes and the two releases before it. Keep in step with
+      # the install job's matrix.
+      KUBERNETES_VERSIONS: 1.35.8 1.36.4 1.37.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/chart-ci/setup-helm
+      - name: Install kubeconform
+        run: |
+          cd "${RUNNER_TEMP}"
+          curl -fsSLO "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  kubeconform-linux-amd64.tar.gz" | sha256sum -c -
+          tar xzf kubeconform-linux-amd64.tar.gz kubeconform
+      - name: kubeconform
+        run: |
+          for version in ${KUBERNETES_VERSIONS}; do
+            for values in "${CHART}"/ci/*-values.yaml; do
+              echo "Kubernetes ${version}, ${values}"
+              helm template pe "${CHART}" -f "${values}" --kube-version "${version}" |
+                "${RUNNER_TEMP}/kubeconform" -strict -summary -kubernetes-version "${version}"
+            done
+          done
+
+  unittest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # renovate: datasource=github-releases depName=helm-unittest/helm-unittest
+      UNITTEST_VERSION: v1.3.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/chart-ci/setup-helm
+      - name: Install helm-unittest
+        run: |
+          gpg --dearmor < .github/chart-ci/helm-unittest-public-key.asc > "${RUNNER_TEMP}/pubring.gpg"
+          helm plugin install \
+            "https://github.com/helm-unittest/helm-unittest/releases/download/${UNITTEST_VERSION}/unittest-${UNITTEST_VERSION#v}.tgz" \
+            --verify --keyring "${RUNNER_TEMP}/pubring.gpg"
+      - name: helm unittest
+        run: helm unittest "${CHART}"
+
+  docs-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # renovate: datasource=github-releases depName=norwoodj/helm-docs
+      HELM_DOCS_VERSION: v1.16.1
+      HELM_DOCS_SHA256: cb5c16ef31b591c4cfe9c11ff164ec4df9edb9f62c479bfac32749a6af496f8a
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install helm-docs
+        run: |
+          cd "${RUNNER_TEMP}"
+          file="helm-docs_${HELM_DOCS_VERSION#v}_Linux_x86_64.tar.gz"
+          curl -fsSLO "https://github.com/norwoodj/helm-docs/releases/download/${HELM_DOCS_VERSION}/${file}"
+          echo "${HELM_DOCS_SHA256}  ${file}" | sha256sum -c -
+          tar xzf "${file}" helm-docs
+      # Strict mode reports a value without a "# --" comment, but helm-docs then
+      # skips the chart and still exits 0, so its log has to be checked.
+      - name: Check the chart README matches values.yaml
+        run: |
+          log=$("${RUNNER_TEMP}/helm-docs" --chart-search-root charts --documentation-strict-mode 2>&1)
+          echo "${log}"
+          if grep -qE 'level=(warning|error|fatal)' <<< "${log}" || [[ ! -f "${CHART}/README.md" ]]; then
+            echo "::error::helm-docs could not generate the chart README"
+            exit 1
+          fi
+          # git status, not git diff: a README that was never committed is untracked.
+          changes=$(git status --porcelain -- charts)
+          if [[ -n "${changes}" ]]; then
+            echo "::error::the chart README is out of date; run helm-docs and commit it"
+            echo "${changes}"
+            git diff -- charts
+            exit 1
+          fi
+
+  install:
+    runs-on: ubuntu-24.04
+    # Mostly image builds, and on a tag the wait for ci.yml to publish images.
+    # The install itself has its own limit below.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # The latest Kubernetes and the two releases before it, from the node
+        # images of the kind release below. amd64 only.
+        include:
+          - kubernetes: '1.35'
+            node_image: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+          - kubernetes: '1.36'
+            node_image: kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+          - kubernetes: '1.37'
+            node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A tag installs the published images, so fail early if it has none.
+      - name: Wait for the release images
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(.github/chart-ci/release-version.sh "${GITHUB_REF_NAME}")
+          echo "RELEASE=${version}" >> "${GITHUB_ENV}"
+          .github/chart-ci/wait-for-images.sh "${version}"
+      - uses: ./.github/chart-ci/setup-helm
+      - uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
+        with:
+          # renovate: datasource=github-releases depName=helm/chart-testing
+          version: v3.15.0
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          # renovate: datasource=github-releases depName=kubernetes-sigs/kind
+          version: v0.33.0
+          cluster_name: chart-ci
+          node_image: ${{ matrix.node_image }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Not on a tag: build this commit's images, so nothing depends on GHCR or on
+      # the dev deploy. The caches are ci.yml's, read only.
+      - name: Build the app image
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          load: true
+          tags: password-exchange:ci
+          cache-from: type=gha,scope=app-amd64
+      - name: Build the e2e base images
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          docker buildx build --load -f e2e/Dockerfile -t e2e-chromium:base e2e
+          docker buildx build --load -f e2e/Dockerfile.firefox -t e2e-firefox:base e2e
+
+      - name: Load the images into kind
+        run: |
+          if [[ -n "${RELEASE:-}" ]]; then
+            chromium="ghcr.io/anthony-bible/password-exchange-e2e:${RELEASE}"
+            firefox="ghcr.io/anthony-bible/password-exchange-e2e-firefox:${RELEASE}"
+            docker pull "${chromium}"
+            docker pull "${firefox}"
+          else
+            chromium=e2e-chromium:base
+            firefox=e2e-firefox:base
+            kind load docker-image --name chart-ci password-exchange:ci
+          fi
+          # The default builder, unlike the buildx one, can see local images.
+          # The ci/*-values.yaml files choose between these two tags.
+          for browser in chromium firefox; do
+            docker buildx build --builder default --load --build-arg BASE="${!browser}" \
+              -t "e2e-${browser}:ci" .github/chart-ci/e2e
+            docker buildx build --builder default --load --build-arg BASE="${!browser}" \
+              --build-arg NO_EMAIL=1 -t "e2e-${browser}:ci-no-email" .github/chart-ci/e2e
+          done
+          kind load docker-image --name chart-ci e2e-chromium:ci e2e-firefox:ci \
+            e2e-chromium:ci-no-email e2e-firefox:ci-no-email
+
+      - name: Start the TLS proxy
+        run: |
+          kubectl create namespace pwx
+          kubectl apply -f .github/chart-ci/tls-proxy.yaml
+          kubectl -n ci-tls rollout status deployment/tls --timeout=3m
+
+      # Installs once per ci/*-values.yaml, waits for the workloads and the
+      # migration Job, then runs `helm test`.
+      - name: ct install
+        timeout-minutes: 20
+        run: |
+          # Lint and kubeconform only: no Slack credentials or Cloud SQL here.
+          rm "${CHART}/ci/all-features-values.yaml"
+          if [[ -n "${RELEASE:-}" ]]; then
+            app="--set=image.tag=${RELEASE}"
+          else
+            app="--set=image.repository=password-exchange,image.tag=ci"
+          fi
+          ct install \
+            --charts "${CHART}" \
+            --namespace pwx \
+            --chart-repos groundhog2k=https://groundhog2k.github.io/helm-charts \
+            --helm-extra-args "--timeout 8m" \
+            --helm-extra-set-args "${app} --set=tests.e2e.chromium.image.repository=e2e-chromium,tests.e2e.firefox.image.repository=e2e-firefox" \
+            2>&1 | tee "${RUNNER_TEMP}/ct-install.log"
+
+      - name: Collect cluster state
+        if: failure()
+        run: |
+          {
+            kubectl get all,events -A -o wide
+            kubectl describe pods -n pwx
+            kubectl describe pods -n ci-tls
+            kubectl logs -n ci-tls deployment/tls --tail=200
+          } > "${RUNNER_TEMP}/cluster.log" 2>&1 || true
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chart-install-${{ matrix.kubernetes }}
+          path: |
+            ${{ runner.temp }}/ct-install.log
+            ${{ runner.temp }}/cluster.log
+
+  publish:
+    if: >-
+      github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      github.repository == 'Anthony-Bible/password-exchange'
+    # install has waited for this tag's images.
+    needs: [lint, schema, unittest, docs-check, install]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      # Cosign keyless signing.
+      id-token: write
+    concurrency:
+      group: chart-publish-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      REGISTRY_REPO: ghcr.io/anthony-bible/charts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the version from the tag
+        run: |
+          version=$(.github/chart-ci/release-version.sh "${GITHUB_REF_NAME}")
+          echo "VERSION=${version}" >> "${GITHUB_ENV}"
+      - uses: ./.github/chart-ci/setup-helm
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          # renovate: datasource=github-releases depName=sigstore/cosign
+          cosign-release: v3.1.7
+      - name: Package
+        run: |
+          helm package "${CHART}" --version "${VERSION}" --app-version "${VERSION}" \
+            --destination "${RUNNER_TEMP}/dist"
+      # Writes the Docker config, which cosign reads.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Refuse to overwrite a released version
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/chart-ci/check-unpublished.sh "${VERSION}"
+      - name: Push and sign
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "${GITHUB_TOKEN}" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          output=$(helm push "${RUNNER_TEMP}/dist/password-exchange-${VERSION}.tgz" "oci://${REGISTRY_REPO}" 2>&1)
+          echo "${output}"
+          digest=$(awk '/^Digest:/ {print $2}' <<< "${output}")
+          if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::no digest in the helm push output"
+            exit 1
+          fi
+          ref="${REGISTRY_REPO}/password-exchange@${digest}"
+          # A re-run refuses to push this version again, so retry here.
+          signed=
+          for attempt in 1 2 3; do
+            if cosign sign --yes "${ref}"; then
+              signed=1
+              break
+            fi
+            sleep $((attempt * 20))
+          done
+          if [[ -z "${signed}" ]]; then
+            echo "::error::chart ${VERSION} is pushed but unsigned: delete that version of the charts/password-exchange package, then re-run this job"
+            exit 1
+          fi
+          cosign verify "${ref}" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/chart.yml@refs/tags/${GITHUB_REF_NAME}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          {
+            echo "Published \`oci://${REGISTRY_REPO}/password-exchange\` version \`${VERSION}\`"
+            echo
+            echo "Digest: \`${digest}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"

@@ -1,7 +1,15 @@
 {
     "kubernetes": {
-      "fileMatch": ["kubernetes/.+\\.yaml$"]
+      "fileMatch": ["kubernetes/.+\\.yaml$", "^\\.github/chart-ci/.+\\.yaml$"]
     },
+    "customManagers": [
+      {
+        "customType": "regex",
+        "description": "Tool versions pinned for chart CI",
+        "managerFilePatterns": ["/^\\.github/(workflows/chart|chart-ci/setup-helm/action)\\.yml$/"],
+        "matchStrings": ["# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[A-Za-z_-]+: (?<currentValue>v[0-9.]+)"]
+      }
+    ],
     "dependencyDashboard": true,
     "semanticCommits": true
   }

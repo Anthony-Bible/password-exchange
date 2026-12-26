@@ -1,0 +1,44 @@
+# Minimal install on kind: no broker, no SMTP, no email service (`ct install`).
+# Every credential here is a throwaway for a cluster that is deleted afterwards.
+config:
+  # Served by .github/chart-ci/tls-proxy.yaml.
+  baseUrl: https://tls.ci-tls.svc
+secrets:
+  values:
+    PASSWORDEXCHANGE_DBUSER: ci-db-user
+    PASSWORDEXCHANGE_DBPASS: ci-db-password
+notifications:
+  enabled: false
+postgresql:
+  enabled: true
+  storage:
+    # emptyDir instead of a PersistentVolumeClaim.
+    requestedSize: ""
+  settings:
+    superuserPassword:
+      value: ci-superuser-password
+  userDatabase:
+    user:
+      value: ci-db-user
+    password:
+      value: ci-db-password
+web:
+  replicaCount: 1
+  service:
+    # The TLS proxy's upstream.
+    name: pwx-web
+encryption:
+  replicaCount: 1
+database:
+  replicaCount: 1
+tests:
+  e2e:
+    baseUrl: https://tls.ci-tls.svc
+    # Built by .github/workflows/chart.yml.
+    # Skips the specs that need the email notification UI.
+    chromium:
+      image:
+        tag: ci-no-email
+    firefox:
+      image:
+        tag: ci-no-email
