@@ -19,6 +19,6 @@ dependencies:
   # subchart names its containers after it.
   - name: rabbitmq
     alias: rabbitmqsubchart
-    version: 2.3.11
+    version: 2.3.12
     repository: https://groundhog2k.github.io/helm-charts
     condition: rabbitmqsubchart.enabled
