@@ -9,7 +9,9 @@ import (
 	"github.com/Anthony-Bible/password-exchange/app/internal/shared/logging"
 	db "github.com/Anthony-Bible/password-exchange/app/pkg/pb/database"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/status"
 )
 
 // StorageClient implements the StorageServicePort using gRPC
@@ -34,6 +36,13 @@ func NewStorageClient(endpoint string) (*StorageClient, error) {
 	}, nil
 }
 
+func translateStorageError(action string, err error) error {
+	if st, ok := status.FromError(err); ok && st.Code() == codes.InvalidArgument {
+		return fmt.Errorf("%s: %w: %w", action, domain.ErrInvalidStorageInput, err)
+	}
+	return fmt.Errorf("%s: %w", action, err)
+}
+
 // StoreMessage stores an encrypted message
 func (c *StorageClient) StoreMessage(ctx context.Context, req domain.MessageStorageRequest) error {
 	grpcReq := &db.InsertRequest{
@@ -51,7 +60,7 @@ func (c *StorageClient) StoreMessage(ctx context.Context, req domain.MessageStor
 	_, err := c.client.Insert(ctx, grpcReq)
 	if err != nil {
 		logging.Error().Err(err).Str("messageId", req.MessageID).Msg("Failed to store message")
-		return fmt.Errorf("failed to store message: %w", err)
+		return translateStorageError("failed to store message", err)
 	}
 
 	logging.Debug().Str("messageId", req.MessageID).Int("maxViewCount", req.MaxViewCount).Msg("Stored message successfully")
@@ -86,7 +95,7 @@ func (c *StorageClient) RetrieveMessage(
 	resp, err := c.client.Select(ctx, grpcReq)
 	if err != nil {
 		logging.Error().Err(err).Str("messageId", req.MessageID).Msg("Failed to retrieve message")
-		return nil, fmt.Errorf("failed to retrieve message: %w", err)
+		return nil, translateStorageError("failed to retrieve message", err)
 	}
 
 	hasPassphrase := resp.GetPassphrase() != ""
@@ -124,7 +133,7 @@ func (c *StorageClient) GetMessage(
 			Err(err).
 			Str("messageId", req.MessageID).
 			Msg("Failed to retrieve message without incrementing view count")
-		return nil, fmt.Errorf("failed to retrieve message without incrementing view count: %w", err)
+		return nil, translateStorageError("failed to retrieve message without incrementing view count", err)
 	}
 
 	hasPassphrase := resp.GetPassphrase() != ""

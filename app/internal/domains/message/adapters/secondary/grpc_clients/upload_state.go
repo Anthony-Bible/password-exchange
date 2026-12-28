@@ -126,6 +126,8 @@ func grpcUploadStatusToErr(err error) error {
 		return domain.ErrUploadSessionNotFound
 	case codes.AlreadyExists:
 		return domain.ErrUploadSessionAlreadyExists
+	case codes.InvalidArgument:
+		return fmt.Errorf("%w: %s", domain.ErrInvalidUploadRequest, st.Message())
 	}
 	return err
 }
