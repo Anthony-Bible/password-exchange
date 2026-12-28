@@ -425,3 +425,26 @@ func TestIntegration_UploadSessionRejectsValueOverLimitByTrailingSpaces(t *testi
 		})
 	}
 }
+
+func TestIntegration_UploadSessionLookup_PrefersSessionIDOnCrossColumnCollision(t *testing.T) {
+	_, repo := startAdapter(t)
+	// Insert the file_id match first so an unordered LIMIT 1 is prone to returning it.
+	require.NoError(t, repo.CreateUploadSession(ctx, validSession("other-session", "colliding-id")))
+	require.NoError(t, repo.CreateUploadSession(ctx, validSession("colliding-id", "other-file")))
+
+	got, err := repo.GetUploadSession(ctx, "colliding-id")
+	require.NoError(t, err)
+	assert.Equal(t, "colliding-id", got.SessionID)
+	assert.Equal(t, "other-file", got.FileID)
+
+	part := contracts.UploadSessionPart{PartNumber: 1, ETag: `"e1"`}
+	require.NoError(t, repo.AddCompletedPart(ctx, "colliding-id", part))
+
+	sessionMatch, err := repo.GetUploadSession(ctx, "colliding-id")
+	require.NoError(t, err)
+	assert.Equal(t, []contracts.UploadSessionPart{part}, sessionMatch.CompletedParts)
+
+	fileMatch, err := repo.GetUploadSession(ctx, "other-session")
+	require.NoError(t, err)
+	assert.Empty(t, fileMatch.CompletedParts)
+}

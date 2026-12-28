@@ -156,6 +156,32 @@ func TestGetUploadSession_PassesLookupIDExactlyOnce(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestGetUploadSession_OrdersSessionIDMatchBeforeFileIDMatch(t *testing.T) {
+	a, mock := newAdapterForTest(t)
+	mock.ExpectQuery(`WHERE session_id\s*=\s*\$1\s+OR\s+file_id\s*=\s*\$1\s+ORDER BY CASE WHEN session_id\s*=\s*\$1 THEN 0 ELSE 1 END\s+LIMIT 1`).
+		WithArgs("some-id").
+		WillReturnRows(sqlmock.NewRows([]string{"session_id"}))
+
+	_, err := a.GetUploadSession(context.Background(), "some-id")
+
+	assert.ErrorIs(t, err, domain.ErrUploadSessionNotFound)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestAddCompletedPart_OrdersSessionIDMatchBeforeFileIDMatch(t *testing.T) {
+	a, mock := newAdapterForTest(t)
+	mock.ExpectBegin()
+	mock.ExpectQuery(`WHERE session_id\s*=\s*\$1\s+OR\s+file_id\s*=\s*\$1\s+ORDER BY CASE WHEN session_id\s*=\s*\$1 THEN 0 ELSE 1 END\s+LIMIT 1 FOR UPDATE`).
+		WithArgs("some-id").
+		WillReturnRows(sqlmock.NewRows([]string{"session_id"}))
+	mock.ExpectRollback()
+
+	err := a.AddCompletedPart(context.Background(), "some-id", contracts.UploadSessionPart{PartNumber: 1, ETag: `"e1"`})
+
+	assert.ErrorIs(t, err, domain.ErrUploadSessionNotFound)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestCompleteUploadSession_GuardsAgainstAlreadyCompleteSessions(t *testing.T) {
 	a, mock := newAdapterForTest(t)
 	mock.ExpectExec(`UPDATE file_upload_sessions SET .*encryption_key\s*=\s*NULL.*WHERE session_id\s*=\s*\$2\s+AND status\s*<>\s*\$1`).

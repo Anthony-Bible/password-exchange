@@ -104,6 +104,7 @@ func (m *PostgresAdapter) GetUploadSession(ctx context.Context, id string) (*con
 
 	q := fmt.Sprintf(`SELECT %s FROM file_upload_sessions
 		WHERE session_id = $1 OR file_id = $1
+		ORDER BY CASE WHEN session_id = $1 THEN 0 ELSE 1 END
 		LIMIT 1`, uploadSessionSelectCols)
 
 	row := db.QueryRowContext(ctx, q, id)
@@ -140,6 +141,7 @@ func (m *PostgresAdapter) AddCompletedPart(ctx context.Context, sessionID string
 
 	q := fmt.Sprintf(`SELECT %s FROM file_upload_sessions
 		WHERE session_id = $1 OR file_id = $1
+		ORDER BY CASE WHEN session_id = $1 THEN 0 ELSE 1 END
 		LIMIT 1 FOR UPDATE`, uploadSessionSelectCols)
 
 	row := tx.QueryRowContext(ctx, q, sessionID)
