@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"mime"
 	"net/http"
@@ -148,6 +149,10 @@ func (h *MessageHandler) SubmitMessage(c *gin.Context) {
 	response, err := h.messageService.SubmitMessage(ctx, req)
 	if err != nil {
 		logging.Error().Err(err).Msg("Failed to submit message")
+		if errors.Is(err, domain.ErrInvalidStorageInput) {
+			h.renderErrorWithField(c, "Invalid message input", "general")
+			return
+		}
 		h.renderError(c, "Failed to submit message", err)
 		return
 	}
@@ -173,6 +178,10 @@ func (h *MessageHandler) DisplayDecrypted(c *gin.Context) {
 	accessInfo, err := h.messageService.CheckMessageAccess(ctx, messageID)
 	if err != nil {
 		logging.Error().Err(err).Str("messageId", messageID).Msg("Failed to check message access")
+		if errors.Is(err, domain.ErrInvalidStorageInput) {
+			h.renderErrorWithField(c, "Invalid message ID", "general")
+			return
+		}
 		h.render404(c)
 		return
 	}
@@ -237,6 +246,10 @@ func (h *MessageHandler) DecryptMessage(c *gin.Context) {
 				"WrongPassphrase":  true,
 			}
 			h.renderHTMLOrMarkdown(c, http.StatusOK, "decryption.html", data, decryptMessageMarkdown)
+			return
+		}
+		if errors.Is(err, domain.ErrInvalidStorageInput) {
+			h.renderErrorWithField(c, "Invalid message ID", "general")
 			return
 		}
 

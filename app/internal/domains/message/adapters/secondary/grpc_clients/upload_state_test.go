@@ -93,6 +93,17 @@ func TestUploadStateGRPCAdapter_CreateSession_AlreadyExists_ReturnsErrUploadSess
 	}
 }
 
+func TestUploadStateGRPCAdapter_CreateSession_InvalidArgument_ReturnsErrInvalidUploadRequest(t *testing.T) {
+	t.Parallel()
+	rpcErr := status.Error(codes.InvalidArgument, "filename exceeds max length")
+	a := &UploadStateGRPCAdapter{client: &stubDBClientForUpload{createErr: rpcErr}}
+
+	err := a.CreateSession(context.Background(), contracts.FileUploadSession{SessionID: "s1", FileID: "f1"})
+	if !errors.Is(err, domain.ErrInvalidUploadRequest) {
+		t.Errorf("expected ErrInvalidUploadRequest, got %v", err)
+	}
+}
+
 // --- GetSessionByID ---
 
 func TestUploadStateGRPCAdapter_GetSessionByID_ReturnsSession(t *testing.T) {

@@ -163,6 +163,16 @@ func (h *MessageAPIHandler) SubmitMessage(c *gin.Context) {
 			respondNotificationsDisabled(c)
 			return
 		}
+		if errors.Is(err, domain.ErrInvalidStorageInput) {
+			middleware.JSONErrorResponse(
+				c,
+				http.StatusBadRequest,
+				models.ErrorCodeValidationFailed,
+				"Invalid message input",
+				nil,
+			)
+			return
+		}
 
 		middleware.JSONErrorResponse(
 			c,
@@ -219,6 +229,17 @@ func (h *MessageAPIHandler) GetMessageInfo(c *gin.Context) {
 			Str("messageId", messageID).
 			Interface("correlation_id", correlationID).
 			Msg("Failed to check message access")
+
+		if errors.Is(err, domain.ErrInvalidStorageInput) {
+			middleware.JSONErrorResponse(
+				c,
+				http.StatusBadRequest,
+				models.ErrorCodeValidationFailed,
+				"Invalid message ID",
+				nil,
+			)
+			return
+		}
 
 		middleware.JSONErrorResponse(
 			c,
@@ -337,6 +358,16 @@ func (h *MessageAPIHandler) DecryptMessage(c *gin.Context) {
 			)
 			return
 		}
+		if errors.Is(err, domain.ErrInvalidStorageInput) {
+			middleware.JSONErrorResponse(
+				c,
+				http.StatusBadRequest,
+				models.ErrorCodeValidationFailed,
+				"Invalid message ID",
+				nil,
+			)
+			return
+		}
 
 		// Check for message already consumed (this would need to be added to domain errors)
 		middleware.JSONErrorResponse(
@@ -429,6 +460,16 @@ func (h *MessageAPIHandler) NotifyMessage(c *gin.Context) {
 	if err := h.messageService.NotifyMessage(ctxWithIP, domainReq); err != nil {
 		if errors.Is(err, domain.ErrNotificationsDisabled) {
 			respondNotificationsDisabled(c)
+			return
+		}
+		if errors.Is(err, domain.ErrInvalidStorageInput) {
+			middleware.JSONErrorResponse(
+				c,
+				http.StatusBadRequest,
+				models.ErrorCodeValidationFailed,
+				"Invalid message ID",
+				nil,
+			)
 			return
 		}
 
