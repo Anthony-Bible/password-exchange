@@ -18,6 +18,9 @@ var (
 	// ErrStorageFailed indicates message storage failed
 	ErrStorageFailed = errors.New("message storage failed")
 
+	// ErrInvalidStorageInput indicates the storage service rejected input as invalid
+	ErrInvalidStorageInput = errors.New("invalid storage input")
+
 	// ErrMessageNotFound indicates the requested message was not found
 	ErrMessageNotFound = errors.New("message not found")
 
