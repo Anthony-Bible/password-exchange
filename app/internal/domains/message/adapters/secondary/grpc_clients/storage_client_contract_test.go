@@ -182,18 +182,9 @@ func TestStorageClient_TranslatesInvalidArgumentToErrInvalidStorageInput(t *test
 			if tc.want {
 				wantCode = codes.InvalidArgument
 			}
-			if st, ok := status.FromError(errors.Unwrap(errors.Unwrap(err))); !ok || st.Code() != wantCode {
-				// Fallback: verify status code is still reachable anywhere in unwrap chain.
-				var found bool
-				for cur := err; cur != nil; cur = errors.Unwrap(cur) {
-					if s, ok := status.FromError(cur); ok && s.Code() == wantCode {
-						found = true
-						break
-					}
-				}
-				if !found {
-					t.Fatalf("expected underlying gRPC code %v to remain inspectable, err=%v", wantCode, err)
-				}
+			var grpcErr interface{ GRPCStatus() *status.Status }
+			if !errors.As(err, &grpcErr) || grpcErr.GRPCStatus().Code() != wantCode {
+				t.Fatalf("expected underlying gRPC code %v to remain inspectable, err=%v", wantCode, err)
 			}
 		})
 	}
