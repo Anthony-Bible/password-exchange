@@ -149,6 +149,12 @@ func TestStorageInvalidArgument_SurfacesAs400EndToEnd(t *testing.T) {
 			path:   "/api/v1/messages/valid-id/decrypt",
 			body:   `{"decryptionKey":"` + validKey + `"}`,
 		},
+		{
+			name:   "POST /api/v1/messages/:id/notify",
+			method: http.MethodPost,
+			path:   "/api/v1/messages/valid-id/notify",
+			body:   `{"shareUrl":"https://example.com/m","sender":{"name":"A","email":"a@example.com"},"recipient":{"name":"B","email":"b@example.com"},"turnstileToken":"tok"}`,
+		},
 	}
 
 	for _, tc := range cases {

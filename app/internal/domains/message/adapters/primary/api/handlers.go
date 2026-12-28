@@ -462,6 +462,16 @@ func (h *MessageAPIHandler) NotifyMessage(c *gin.Context) {
 			respondNotificationsDisabled(c)
 			return
 		}
+		if errors.Is(err, domain.ErrInvalidStorageInput) {
+			middleware.JSONErrorResponse(
+				c,
+				http.StatusBadRequest,
+				models.ErrorCodeValidationFailed,
+				"Invalid message ID",
+				nil,
+			)
+			return
+		}
 
 		logging.Error().
 			Err(err).
