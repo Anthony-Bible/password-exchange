@@ -163,6 +163,16 @@ func (h *MessageAPIHandler) SubmitMessage(c *gin.Context) {
 			respondNotificationsDisabled(c)
 			return
 		}
+		if errors.Is(err, domain.ErrInvalidStorageInput) {
+			middleware.JSONErrorResponse(
+				c,
+				http.StatusBadRequest,
+				models.ErrorCodeValidationFailed,
+				"Invalid message input",
+				nil,
+			)
+			return
+		}
 
 		middleware.JSONErrorResponse(
 			c,
@@ -219,6 +229,17 @@ func (h *MessageAPIHandler) GetMessageInfo(c *gin.Context) {
 			Str("messageId", messageID).
 			Interface("correlation_id", correlationID).
 			Msg("Failed to check message access")
+
+		if errors.Is(err, domain.ErrInvalidStorageInput) {
+			middleware.JSONErrorResponse(
+				c,
+				http.StatusBadRequest,
+				models.ErrorCodeValidationFailed,
+				"Invalid message ID",
+				nil,
+			)
+			return
+		}
 
 		middleware.JSONErrorResponse(
 			c,
@@ -333,6 +354,16 @@ func (h *MessageAPIHandler) DecryptMessage(c *gin.Context) {
 				http.StatusUnauthorized,
 				models.ErrorCodeInvalidPassphrase,
 				"Invalid passphrase provided",
+				nil,
+			)
+			return
+		}
+		if errors.Is(err, domain.ErrInvalidStorageInput) {
+			middleware.JSONErrorResponse(
+				c,
+				http.StatusBadRequest,
+				models.ErrorCodeValidationFailed,
+				"Invalid message ID",
 				nil,
 			)
 			return
